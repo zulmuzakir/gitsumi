@@ -137,10 +137,28 @@ fn default_generate_count() -> u8 {
 
 impl Config {
     pub fn run_setup_wizard() -> Result<Self, CommitBrewError> {
+        let existing = Config::load().unwrap_or_default();
+        let has_existing = !existing.provider.model.is_empty()
+            || existing.provider.api_key.as_ref().is_some_and(|k| !k.is_empty());
+
         eprintln!();
         eprintln!("{}", "  Commit Brew - Setup Wizard".cyan().bold());
         eprintln!("{}", "  ──────────────────────────".cyan());
         eprintln!();
+
+        if has_existing {
+            if let Some(path) = global_config_path() {
+                if path.exists() {
+                    eprintln!(
+                        "  {} {}",
+                        "Existing config found at".dimmed(),
+                        path.display().to_string().dimmed()
+                    );
+                    eprintln!("  {}", "Press Enter to keep current value.".dimmed());
+                    eprintln!();
+                }
+            }
+        }
 
         eprintln!("  Popular models:");
         eprintln!("    anthropic/claude-sonnet-4");
@@ -150,8 +168,15 @@ impl Config {
         eprintln!("    meta-llama/llama-4-maverick");
         eprintln!();
 
+        let model_default = if existing.provider.model.is_empty() {
+            String::new()
+        } else {
+            existing.provider.model.clone()
+        };
+
         let model: String = Input::new()
             .with_prompt("  Model")
+            .default(model_default)
             .interact_text()
             .unwrap_or_default();
 
@@ -162,16 +187,37 @@ impl Config {
             }));
         }
 
-        let api_key: String = Password::new()
-            .with_prompt("  OpenRouter API key")
-            .interact()
-            .unwrap_or_default();
+        let api_key = match existing.get_api_key() {
+            Some(ref key) => {
+                let masked = mask_api_key(key);
+                let input: String = Input::new()
+                    .with_prompt(format!("  OpenRouter API key [{masked}]"))
+                    .default(String::new())
+                    .interact_text()
+                    .unwrap_or_default();
+                if input.trim().is_empty() {
+                    key.clone()
+                } else {
+                    input
+                }
+            }
+            None => Password::new()
+                .with_prompt("  OpenRouter API key")
+                .interact()
+                .unwrap_or_default(),
+        };
 
         let formats = ["conventional", "simple", "gitmoji"];
+        let current_format_index = match existing.commit.format {
+            CommitFormat::Conventional => 0,
+            CommitFormat::Simple => 1,
+            CommitFormat::Gitmoji => 2,
+        };
+
         let format_index = Select::new()
             .with_prompt("  Commit format")
             .items(&formats)
-            .default(0)
+            .default(current_format_index)
             .interact()
             .unwrap_or(0);
 
@@ -181,17 +227,18 @@ impl Config {
             _ => CommitFormat::Gitmoji,
         };
 
+        let body_default = if existing.commit.body { 0 } else { 1 };
         let include_body = Select::new()
             .with_prompt("  Include commit body?")
             .items(&["Yes", "No"])
-            .default(0)
+            .default(body_default)
             .interact()
             .unwrap_or(0)
             == 0;
 
         let language: String = Input::new()
             .with_prompt("  Language")
-            .default("en".to_string())
+            .default(existing.commit.language.clone())
             .interact_text()
             .unwrap_or_else(|_| "en".to_string());
 
@@ -338,6 +385,15 @@ fn local_config_path() -> Option<PathBuf> {
     std::env::current_dir().ok().map(|p| p.join(CONFIG_FILE_NAME))
 }
 
+fn mask_api_key(key: &str) -> String {
+    if key.len() <= 8 {
+        "*".repeat(key.len())
+    } else {
+        let visible = &key[key.len() - 4..];
+        format!("****{visible}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,5 +517,20 @@ auto_commit = true
         assert_eq!(loaded.commit.max_subject_length, 50);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mask_api_key_hides_most_characters() {
+        assert_eq!(mask_api_key("sk-abc-1234-5678"), "****5678");
+    }
+
+    #[test]
+    fn mask_api_key_short_key() {
+        assert_eq!(mask_api_key("short"), "*****");
+    }
+
+    #[test]
+    fn mask_api_key_exactly_eight_chars() {
+        assert_eq!(mask_api_key("12345678"), "********");
     }
 }

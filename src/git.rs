@@ -70,7 +70,6 @@ pub fn get_unstaged_diff() -> Result<String, GitError> {
     Ok(diff.to_string())
 }
 
-#[allow(dead_code)]
 pub fn get_all_diff() -> Result<String, GitError> {
     if !is_git_repo()? {
         return Err(GitError::NotGitRepo);

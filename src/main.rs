@@ -15,7 +15,7 @@ use colored::Colorize;
 use crate::cli::{Cli, Commands, ConfigAction};
 use crate::commit::{commit_parsed, edit_in_editor, execute_commit, format_commit_message, interactive_review, parse_commit_message, ReviewAction};
 use crate::config::Config;
-use crate::git::{filter_diff, get_staged_diff, stage_all, truncate_diff};
+use crate::git::{filter_diff, get_all_diff, get_staged_diff, stage_all, truncate_diff};
 use crate::prompt::build_messages;
 use crate::providers::{create_provider, GenerateRequest, Provider};
 use crate::streaming::{display_stream, print_banner, print_commit_message};
@@ -82,12 +82,14 @@ fn handle_config(action: Option<ConfigAction>, config: &Config) -> anyhow::Resul
 async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
     print_banner();
 
-    if cli.all {
+    let raw_diff = if cli.all {
+        let diff = get_all_diff()?;
         stage_all()?;
         eprintln!("  {}", "Staged all changes.".cyan());
-    }
-
-    let raw_diff = get_staged_diff()?;
+        diff
+    } else {
+        get_staged_diff()?
+    };
 
     let filtered = filter_diff(&raw_diff);
     let diff = truncate_diff(&filtered);

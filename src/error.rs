@@ -24,8 +24,7 @@ pub enum GitError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
-    #[error("API key not found. Set COMMITBREW_API_KEY or run `cbrew config`")]
-    #[allow(dead_code)]
+    #[error("API key not found. Set COMMITBREW_API_KEY or run `cbrew config setup`")]
     MissingApiKey,
     #[error("Request failed: {0}")]
     RequestFailed(String),
@@ -33,6 +32,8 @@ pub enum ProviderError {
     StreamingError(String),
     #[error("Rate limited by provider. Try again in a moment.")]
     RateLimited,
+    #[error("No model configured. Run `cbrew config setup` to set your model and API key")]
+    MissingModel,
     #[error("Model not found: {0}")]
     ModelNotFound(String),
 }

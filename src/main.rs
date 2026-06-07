@@ -17,6 +17,7 @@ use crate::commit::{commit_parsed, edit_in_editor, execute_commit, format_commit
 use crate::config::Config;
 use crate::git::{filter_diff, get_all_diff, get_staged_diff, stage_all, truncate_diff};
 use crate::prompt::build_messages;
+use crate::error::ProviderError;
 use crate::providers::{create_provider, GenerateRequest, Provider};
 use crate::streaming::{display_stream, print_banner, print_commit_message};
 
@@ -96,11 +97,11 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
 
     let api_key = config
         .get_api_key()
-        .ok_or_else(|| anyhow::anyhow!("API key not found. Set COMMITBREW_API_KEY or run `cbrew config setup`"))?;
+        .ok_or(ProviderError::MissingApiKey)?;
 
     let model = cli.model.as_deref().unwrap_or(&config.provider.model);
     if model.is_empty() {
-        anyhow::bail!("No model configured. Run `cbrew config setup` to set your model and API key.");
+        return Err(ProviderError::MissingModel.into());
     }
     let provider = create_provider(&api_key, &config.provider.api_url);
 

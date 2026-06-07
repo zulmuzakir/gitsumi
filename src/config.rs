@@ -108,7 +108,7 @@ impl Default for CommitFormat {
 }
 
 fn default_model() -> String {
-    "anthropic/claude-sonnet-4".to_string()
+    String::new()
 }
 
 fn default_api_url() -> String {
@@ -142,32 +142,25 @@ impl Config {
         eprintln!("{}", "  ──────────────────────────".cyan());
         eprintln!();
 
-        let models = [
-            "anthropic/claude-sonnet-4",
-            "anthropic/claude-3.5-haiku",
-            "openai/gpt-4o",
-            "openai/gpt-4o-mini",
-            "google/gemini-2.5-flash",
-            "google/gemini-2.5-pro",
-            "meta-llama/llama-4-maverick",
-            "deepseek/deepseek-chat-v3",
-        ];
+        eprintln!("  Popular models:");
+        eprintln!("    anthropic/claude-sonnet-4");
+        eprintln!("    openai/gpt-4o");
+        eprintln!("    google/gemini-2.5-flash");
+        eprintln!("    deepseek/deepseek-chat-v3");
+        eprintln!("    meta-llama/llama-4-maverick");
+        eprintln!();
 
-        let model_index = Select::new()
-            .with_prompt("  Default model")
-            .items(&models)
-            .default(0)
-            .interact()
-            .unwrap_or(0);
+        let model: String = Input::new()
+            .with_prompt("  Model")
+            .interact_text()
+            .unwrap_or_default();
 
-        let model = if model_index < models.len() {
-            models[model_index].to_string()
-        } else {
-            Input::new()
-                .with_prompt("  Custom model")
-                .interact_text()
-                .unwrap_or_else(|_| models[0].to_string())
-        };
+        if model.trim().is_empty() {
+            return Err(CommitBrewError::Config(ConfigError::InvalidValue {
+                key: "model".to_string(),
+                reason: "model cannot be empty".to_string(),
+            }));
+        }
 
         let api_key: String = Password::new()
             .with_prompt("  OpenRouter API key")
@@ -352,7 +345,7 @@ mod tests {
     #[test]
     fn default_config_has_expected_values() {
         let config = Config::default();
-        assert_eq!(config.provider.model, "anthropic/claude-sonnet-4");
+        assert!(config.provider.model.is_empty());
         assert_eq!(config.provider.api_url, "https://openrouter.ai/api/v1");
         assert_eq!(config.commit.format, CommitFormat::Conventional);
         assert_eq!(config.commit.language, "en");
@@ -390,7 +383,7 @@ mod tests {
     fn config_serializes_to_toml() {
         let config = Config::default();
         let toml_str = toml::to_string(&config).expect("should serialize");
-        assert!(toml_str.contains("anthropic/claude-sonnet-4"));
+        assert!(toml_str.contains("openrouter.ai"));
         assert!(toml_str.contains("conventional"));
     }
 

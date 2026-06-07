@@ -50,6 +50,9 @@ fn eprint_error(err: &anyhow::Error) {
     } else if msg.contains("API key not found") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
         eprintln!("       Run {} to set up your API key.", "cbrew config setup".cyan());
+    } else if msg.contains("No model configured") {
+        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+        eprintln!("       Run {} to set your model.", "cbrew config setup".cyan());
     } else if msg.contains("Not a git repository") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
     } else if msg.contains("Rate limited") {
@@ -89,9 +92,12 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
 
     let api_key = config
         .get_api_key()
-        .ok_or_else(|| anyhow::anyhow!("API key not found. Set COMMITBREW_API_KEY or run `cbrew config`"))?;
+        .ok_or_else(|| anyhow::anyhow!("API key not found. Set COMMITBREW_API_KEY or run `cbrew config setup`"))?;
 
     let model = cli.model.as_deref().unwrap_or(&config.provider.model);
+    if model.is_empty() {
+        anyhow::bail!("No model configured. Run `cbrew config setup` to set your model and API key.");
+    }
     let provider = create_provider(&api_key, &config.provider.api_url);
 
     let (system_prompt, user_prompt) = build_messages(&diff, cli.context.as_deref(), config);

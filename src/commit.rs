@@ -1,5 +1,8 @@
 use std::process::Command;
 
+use colored::Colorize;
+use dialoguer::{Input, Select};
+
 use crate::error::GitError;
 
 pub struct ParsedCommit {
@@ -83,6 +86,69 @@ pub fn format_commit_message(parsed: &ParsedCommit) -> String {
     match &parsed.body {
         Some(body) => format!("{}\n\n{}", parsed.subject, body),
         None => parsed.subject.clone(),
+    }
+}
+
+pub enum ReviewAction {
+    Accept,
+    Edit(String),
+    Regenerate,
+    Abort,
+}
+
+pub fn interactive_review(message: &str) -> ReviewAction {
+    let options = &["Accept", "Edit", "Regenerate", "Abort"];
+
+    eprintln!();
+    eprintln!("{}", "  Review the generated commit message:".bold());
+    eprintln!();
+
+    let selection = Select::new()
+        .with_prompt("  Choose an action")
+        .items(options)
+        .default(0)
+        .interact()
+        .unwrap_or(3);
+
+    match selection {
+        0 => ReviewAction::Accept,
+        1 => {
+            let edited: String = Input::new()
+                .with_prompt("  Commit message")
+                .default(message.to_string())
+                .interact_text()
+                .unwrap_or_else(|_| message.to_string());
+            ReviewAction::Edit(edited)
+        }
+        2 => ReviewAction::Regenerate,
+        _ => ReviewAction::Abort,
+    }
+}
+
+pub fn edit_in_editor(message: &str) -> Option<String> {
+    let editor = std::env::var("EDITOR").unwrap_or_else(|_| "vim".to_string());
+
+    let mut temp_file = std::env::temp_dir();
+    temp_file.push("commitbrew-edit.msg");
+    std::fs::write(&temp_file, message).ok()?;
+
+    let status = Command::new(&editor)
+        .arg(&temp_file)
+        .status()
+        .ok()?;
+
+    if !status.success() {
+        return None;
+    }
+
+    let edited = std::fs::read_to_string(&temp_file).ok()?;
+    let _ = std::fs::remove_file(&temp_file);
+
+    let trimmed = edited.trim().to_string();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
     }
 }
 

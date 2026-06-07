@@ -16,19 +16,48 @@ use crate::config::Config;
 use crate::git::{filter_diff, get_staged_diff, stage_all, truncate_diff};
 use crate::prompt::build_messages;
 use crate::providers::{create_provider, GenerateRequest, Provider};
-use crate::streaming::{display_stream, print_commit_message};
+use crate::streaming::{display_stream, print_banner, print_commit_message};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
-    let config = Config::load()?;
+    colored::control::set_override(true);
 
-    match cli.command {
-        Some(Commands::Config { action }) => handle_config(action, &config)?,
-        None => handle_commit(&cli, &config).await?,
+    let cli = Cli::parse();
+
+    let result = match cli.command {
+        Some(Commands::Config { action }) => {
+            let config = Config::load().unwrap_or_default();
+            handle_config(action, &config)
+        }
+        None => {
+            let config = Config::load()?;
+            handle_commit(&cli, &config).await
+        }
+    };
+
+    if let Err(e) = result {
+        eprint_error(&e);
+        std::process::exit(1);
     }
 
     Ok(())
+}
+
+fn eprint_error(err: &anyhow::Error) {
+    let msg = err.to_string();
+    if msg.contains("No staged changes") {
+        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+    } else if msg.contains("API key not found") {
+        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+        eprintln!("       Run {} to set up your API key.", "cbrew config setup".cyan());
+    } else if msg.contains("Not a git repository") {
+        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+    } else if msg.contains("Rate limited") {
+        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+        eprintln!("       Wait a moment and try again.");
+    } else {
+        eprintln!("{} {}", "error:".red().bold(), msg);
+    }
 }
 
 fn handle_config(action: Option<ConfigAction>, config: &Config) -> anyhow::Result<()> {
@@ -46,9 +75,11 @@ fn handle_config(action: Option<ConfigAction>, config: &Config) -> anyhow::Resul
 }
 
 async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
+    print_banner();
+
     if cli.all {
         stage_all()?;
-        eprintln!("{}", "  Staged all changes.".cyan());
+        eprintln!("  {}", "Staged all changes.".cyan());
     }
 
     let raw_diff = get_staged_diff()?;

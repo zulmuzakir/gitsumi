@@ -7,6 +7,7 @@ Generates conventional commit messages from your staged changes using AI, with r
 ## Features
 
 - Real-time streaming - watch the commit message being brewed
+- Non-streaming mode - instant response with `--no-stream`
 - Interactive review - accept, edit, regenerate, or abort
 - Smart diff filtering - ignores lockfiles, minified files, and generated code
 - OpenRouter gateway - use Claude, GPT-4, Gemini, Llama, DeepSeek, and more
@@ -28,7 +29,7 @@ cargo install --path .
 ## Quick Start
 
 ```bash
-# First time: set up your API key and preferences
+# First time: set up your model and API key
 cbrew config setup
 
 # Stage your changes, then generate a commit
@@ -39,15 +40,16 @@ cbrew
 ## Usage
 
 ```
-cbrew                    # Generate commit from staged diff, interactive review
-cbrew -y                 # Auto-commit without review
-cbrew -a                 # Stage all changes first, then generate
-cbrew -d                 # Dry run - preview without committing
-cbrew -e                 # Open in $EDITOR before committing
-cbrew -c "fixes auth"    # Add extra context to the prompt
-cbrew -m "openai/gpt-4o" # Override model for this run
-cbrew config show        # Display current configuration
-cbrew config setup       # Interactive setup wizard
+cbrew                        # Generate commit from staged diff, interactive review
+cbrew -y                     # Auto-commit without review
+cbrew -a                     # Stage all changes first, then generate
+cbrew -d                     # Dry run - preview without committing
+cbrew -e                     # Open in $EDITOR before committing
+cbrew -c "fixes auth"        # Add extra context to the prompt
+cbrew -m "openai/gpt-4o"     # Override model for this run
+cbrew --no-stream            # Wait for full response (no streaming)
+cbrew config show            # Display current configuration
+cbrew config setup           # Interactive setup wizard
 ```
 
 ## Configuration
@@ -64,18 +66,18 @@ Config is loaded in this order (later overrides earlier):
 
 ```toml
 [provider]
-model = "anthropic/claude-sonnet-4"
-api_key = ""                    # or use COMMITBREW_API_KEY env var
+model = ""                       # required - set via cbrew config setup
+api_key = ""                     # or use COMMITBREW_API_KEY env var
 api_url = "https://openrouter.ai/api/v1"
 
 [commit]
-format = "conventional"         # conventional | simple | gitmoji
-language = "en"                 # any language code
-body = true                     # include detailed commit body
+format = "conventional"          # conventional | simple | gitmoji
+language = "en"                  # any language code
+body = true                      # include detailed commit body
 max_subject_length = 72
 
 [behavior]
-auto_commit = false             # skip review prompt
+auto_commit = false              # skip review prompt
 generate_count = 1
 ```
 
@@ -93,24 +95,25 @@ generate_count = 1
 
 Run `cbrew config setup` for an interactive wizard that guides you through:
 
-- Model selection (popular presets or custom)
+- Model name (free text - type any OpenRouter model ID)
 - API key input (masked)
 - Commit format preference
 - Language and body settings
 
 ## Supported Models
 
-Commit Brew uses [OpenRouter](https://openrouter.ai/) as its AI gateway. One API key gives you access to:
+Commit Brew uses [OpenRouter](https://openrouter.ai/) as its AI gateway. One API key gives you access to 100+ models including:
 
-- `anthropic/claude-sonnet-4`
-- `anthropic/claude-3.5-haiku`
-- `openai/gpt-4o`
-- `openai/gpt-4o-mini`
-- `google/gemini-2.5-flash`
-- `google/gemini-2.5-pro`
-- `meta-llama/llama-4-maverick`
-- `deepseek/deepseek-chat-v3`
-- And 100+ more models
+| Model | ID |
+|---|---|
+| Claude Sonnet 4 | `anthropic/claude-sonnet-4` |
+| Claude 3.5 Haiku | `anthropic/claude-3.5-haiku` |
+| GPT-4o | `openai/gpt-4o` |
+| GPT-4o Mini | `openai/gpt-4o-mini` |
+| Gemini 2.5 Flash | `google/gemini-2.5-flash` |
+| Gemini 2.5 Pro | `google/gemini-2.5-pro` |
+| Llama 4 Maverick | `meta-llama/llama-4-maverick` |
+| DeepSeek Chat v3 | `deepseek/deepseek-chat-v3` |
 
 Get an API key at [openrouter.ai/keys](https://openrouter.ai/keys).
 
@@ -162,11 +165,11 @@ After generating a commit message, you can:
 src/
 ├── main.rs              # Entry point, CLI dispatch
 ├── cli.rs               # Clap CLI definitions
-├── config.rs            # Layered config management
-├── error.rs             # Error types (thiserror)
+├── config.rs            # Layered config + setup wizard
+├── error.rs             # Error types (thiserror hierarchy)
 ├── git.rs               # Git diff/commit operations
 ├── prompt.rs            # Prompt template builder
-├── commit.rs            # Message parsing & review
+├── commit.rs            # Message parsing, review, and execution
 ├── streaming.rs         # SSE streaming display
 └── providers/
     ├── mod.rs           # Provider trait + factory
@@ -179,7 +182,7 @@ src/
 # Build
 cargo build
 
-# Run tests
+# Run tests (27 tests)
 cargo test
 
 # Check formatting

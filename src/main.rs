@@ -8,11 +8,125 @@ mod providers;
 mod streaming;
 
 use clap::Parser;
+use colored::Colorize;
 
+use crate::cli::{Cli, Commands, ConfigAction};
+use crate::commit::{edit_in_editor, execute_commit, format_commit_message, interactive_review, parse_commit_message, ReviewAction};
 use crate::config::Config;
+use crate::git::{filter_diff, get_staged_diff, stage_all, truncate_diff};
+use crate::prompt::build_messages;
+use crate::providers::{create_provider, GenerateRequest, Provider};
+use crate::streaming::{display_stream, print_commit_message};
 
-fn main() -> anyhow::Result<()> {
-    let _cli = cli::Cli::parse();
-    let _config = Config::load()?;
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    let config = Config::load()?;
+
+    match cli.command {
+        Some(Commands::Config { action }) => handle_config(action, &config)?,
+        None => handle_commit(&cli, &config).await?,
+    }
+
+    Ok(())
+}
+
+fn handle_config(action: Option<ConfigAction>, config: &Config) -> anyhow::Result<()> {
+    match action {
+        Some(ConfigAction::Show) | None => {
+            let content = toml::to_string_pretty(config)
+                .unwrap_or_else(|_| "Failed to serialize config".to_string());
+            println!("{content}");
+        }
+    }
+    Ok(())
+}
+
+async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
+    if cli.all {
+        stage_all()?;
+        eprintln!("{}", "  Staged all changes.".cyan());
+    }
+
+    let raw_diff = get_staged_diff()?;
+
+    let filtered = filter_diff(&raw_diff);
+    let diff = truncate_diff(&filtered);
+
+    let api_key = config
+        .get_api_key()
+        .ok_or_else(|| anyhow::anyhow!("API key not found. Set COMMITBREW_API_KEY or run `cbrew config`"))?;
+
+    let model = cli.model.as_deref().unwrap_or(&config.provider.model);
+    let provider = create_provider(&api_key, &config.provider.api_url);
+
+    let (system_prompt, user_prompt) = build_messages(&diff, cli.context.as_deref(), config);
+
+    let full_prompt = format!("{system_prompt}\n\n{user_prompt}");
+
+    let request = GenerateRequest {
+        prompt: full_prompt,
+        model: model.to_string(),
+        max_tokens: 1024,
+        temperature: 0.7,
+    };
+
+    let stream = provider.generate_stream(&request).await?;
+    let raw_response = display_stream(stream).await?;
+
+    let parsed = parse_commit_message(&raw_response);
+    let message = format_commit_message(&parsed);
+
+    print_commit_message(&message);
+
+    if cli.dry_run {
+        eprintln!("{}", "  Dry run - not committing.".yellow());
+        return Ok(());
+    }
+
+    if cli.yes || config.behavior.auto_commit {
+        execute_commit(&message)?;
+        eprintln!("{}", "  Committed!".green().bold());
+        return Ok(());
+    }
+
+    if cli.edit {
+        if let Some(edited) = edit_in_editor(&message) {
+            execute_commit(&edited)?;
+            eprintln!("{}", "  Committed!".green().bold());
+        } else {
+            eprintln!("{}", "  Aborted.".yellow());
+        }
+        return Ok(());
+    }
+
+    loop {
+        match interactive_review(&message) {
+            ReviewAction::Accept => {
+                execute_commit(&message)?;
+                eprintln!("{}", "  Committed!".green().bold());
+                break;
+            }
+            ReviewAction::Edit(edited) => {
+                execute_commit(&edited)?;
+                eprintln!("{}", "  Committed!".green().bold());
+                break;
+            }
+            ReviewAction::Regenerate => {
+                eprintln!();
+                let stream = provider.generate_stream(&request).await?;
+                let raw_response = display_stream(stream).await?;
+                let parsed = parse_commit_message(&raw_response);
+                let message = format_commit_message(&parsed);
+                print_commit_message(&message);
+                continue;
+            }
+            ReviewAction::Abort => {
+                eprintln!("{}", "  Aborted.".yellow());
+                break;
+            }
+        }
+    }
+
     Ok(())
 }

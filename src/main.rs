@@ -104,6 +104,8 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
         return Err(ProviderError::MissingModel.into());
     }
     let provider = create_provider(&api_key, &config.provider.api_url);
+    eprintln!("  {} {} via {}", "Model:".dimmed(), model.cyan(), provider.name().dimmed());
+    eprintln!();
 
     let (system_prompt, user_prompt) = build_messages(&diff, cli.context.as_deref(), config);
 

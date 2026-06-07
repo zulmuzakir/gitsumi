@@ -196,7 +196,6 @@ impl Provider for OpenRouterProvider {
         Ok(Box::pin(flattened))
     }
 
-    #[allow(dead_code)]
     fn name(&self) -> &str {
         "openrouter"
     }

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
-pub enum GitsumiError {
+pub enum AppError {
     #[error("{0}")]
     Git(#[from] GitError),
     #[error("{0}")]

@@ -1,0 +1,252 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{CommitBrewError, ConfigError};
+
+const CONFIG_FILE_NAME: &str = ".commitbrew.toml";
+const ENV_API_KEY: &str = "COMMITBREW_API_KEY";
+const ENV_MODEL: &str = "COMMITBREW_MODEL";
+const ENV_API_URL: &str = "COMMITBREW_API_URL";
+const ENV_LANGUAGE: &str = "COMMITBREW_LANGUAGE";
+const ENV_FORMAT: &str = "COMMITBREW_FORMAT";
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct Config {
+    #[serde(default)]
+    pub provider: ProviderConfig,
+    #[serde(default)]
+    pub commit: CommitConfig,
+    #[serde(default)]
+    pub behavior: BehaviorConfig,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ProviderConfig {
+    #[serde(default = "default_model")]
+    pub model: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default = "default_api_url")]
+    pub api_url: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct CommitConfig {
+    #[serde(default = "default_format")]
+    pub format: CommitFormat,
+    #[serde(default = "default_language")]
+    pub language: String,
+    #[serde(default = "default_body")]
+    pub body: bool,
+    #[serde(default = "default_max_subject_length")]
+    pub max_subject_length: usize,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct BehaviorConfig {
+    #[serde(default)]
+    pub auto_commit: bool,
+    #[serde(default = "default_generate_count")]
+    pub generate_count: u8,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum CommitFormat {
+    Conventional,
+    Simple,
+    Gitmoji,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            provider: ProviderConfig::default(),
+            commit: CommitConfig::default(),
+            behavior: BehaviorConfig::default(),
+        }
+    }
+}
+
+impl Default for ProviderConfig {
+    fn default() -> Self {
+        Self {
+            model: default_model(),
+            api_key: None,
+            api_url: default_api_url(),
+        }
+    }
+}
+
+impl Default for CommitConfig {
+    fn default() -> Self {
+        Self {
+            format: default_format(),
+            language: default_language(),
+            body: default_body(),
+            max_subject_length: default_max_subject_length(),
+        }
+    }
+}
+
+impl Default for BehaviorConfig {
+    fn default() -> Self {
+        Self {
+            auto_commit: false,
+            generate_count: default_generate_count(),
+        }
+    }
+}
+
+impl Default for CommitFormat {
+    fn default() -> Self {
+        Self::Conventional
+    }
+}
+
+fn default_model() -> String {
+    "anthropic/claude-sonnet-4".to_string()
+}
+
+fn default_api_url() -> String {
+    "https://openrouter.ai/api/v1".to_string()
+}
+
+fn default_format() -> CommitFormat {
+    CommitFormat::Conventional
+}
+
+fn default_language() -> String {
+    "en".to_string()
+}
+
+fn default_body() -> bool {
+    true
+}
+
+fn default_max_subject_length() -> usize {
+    72
+}
+
+fn default_generate_count() -> u8 {
+    1
+}
+
+impl Config {
+    pub fn load() -> Result<Self, CommitBrewError> {
+        let mut config = Self::default();
+
+        if let Some(global_path) = global_config_path() {
+            if global_path.exists() {
+                config = Self::merge_from_file(&config, &global_path)?;
+            }
+        }
+
+        if let Some(local_path) = local_config_path() {
+            if local_path.exists() {
+                config = Self::merge_from_file(&config, &local_path)?;
+            }
+        }
+
+        config.merge_env_vars();
+
+        Ok(config)
+    }
+
+    pub fn save(&self, path: &PathBuf) -> Result<(), CommitBrewError> {
+        let content = toml::to_string_pretty(self)
+            .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+        std::fs::write(path, content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn save_global(&self) -> Result<(), CommitBrewError> {
+        let path = global_config_path()
+            .ok_or_else(|| ConfigError::FileNotFound(PathBuf::from("~")))?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+        }
+        self.save(&path)
+    }
+
+    pub fn get_api_key(&self) -> Option<String> {
+        self.provider.api_key.clone().filter(|k| !k.is_empty())
+    }
+
+    fn merge_from_file(base: &Config, path: &PathBuf) -> Result<Config, CommitBrewError> {
+        let content = std::fs::read_to_string(path)
+            .map_err(|_| ConfigError::FileNotFound(path.clone()))?;
+        let file_config: Config = toml::from_str(&content)
+            .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+        Ok(Self::merge(base, &file_config))
+    }
+
+    fn merge(base: &Config, override_config: &Config) -> Config {
+        Config {
+            provider: ProviderConfig {
+                model: if override_config.provider.model != default_model() {
+                    override_config.provider.model.clone()
+                } else {
+                    base.provider.model.clone()
+                },
+                api_key: override_config
+                    .provider
+                    .api_key
+                    .clone()
+                    .or_else(|| base.provider.api_key.clone()),
+                api_url: if override_config.provider.api_url != default_api_url() {
+                    override_config.provider.api_url.clone()
+                } else {
+                    base.provider.api_url.clone()
+                },
+            },
+            commit: CommitConfig {
+                format: override_config.commit.format.clone(),
+                language: if override_config.commit.language != default_language() {
+                    override_config.commit.language.clone()
+                } else {
+                    base.commit.language.clone()
+                },
+                body: override_config.commit.body,
+                max_subject_length: override_config.commit.max_subject_length,
+            },
+            behavior: BehaviorConfig {
+                auto_commit: override_config.behavior.auto_commit,
+                generate_count: override_config.behavior.generate_count,
+            },
+        }
+    }
+
+    fn merge_env_vars(&mut self) {
+        if let Ok(val) = std::env::var(ENV_API_KEY) {
+            self.provider.api_key = Some(val);
+        }
+        if let Ok(val) = std::env::var(ENV_MODEL) {
+            self.provider.model = val;
+        }
+        if let Ok(val) = std::env::var(ENV_API_URL) {
+            self.provider.api_url = val;
+        }
+        if let Ok(val) = std::env::var(ENV_LANGUAGE) {
+            self.commit.language = val;
+        }
+        if let Ok(val) = std::env::var(ENV_FORMAT) {
+            self.commit.format = match val.to_lowercase().as_str() {
+                "conventional" => CommitFormat::Conventional,
+                "simple" => CommitFormat::Simple,
+                "gitmoji" => CommitFormat::Gitmoji,
+                _ => self.commit.format.clone(),
+            };
+        }
+    }
+}
+
+fn global_config_path() -> Option<PathBuf> {
+    dirs::home_dir().map(|p| p.join(CONFIG_FILE_NAME))
+}
+
+fn local_config_path() -> Option<PathBuf> {
+    std::env::current_dir().ok().map(|p| p.join(CONFIG_FILE_NAME))
+}

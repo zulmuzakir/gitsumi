@@ -131,7 +131,7 @@ const MAX_FILE_DIFF_SIZE: usize = 10_000;
 
 pub fn filter_diff(diff: &str) -> String {
     let mut result = String::with_capacity(diff.len());
-    let mut current_file = String::new();
+    let mut current_file;
     let mut current_chunk = String::new();
     let mut in_ignored_file = false;
 
@@ -168,7 +168,7 @@ pub fn truncate_diff(diff: &str) -> String {
     }
 
     if byte_size > MAX_DIFF_SIZE {
-        let mut lines: Vec<&str> = diff.lines().collect();
+        let lines: Vec<&str> = diff.lines().collect();
         let stat_lines: Vec<&str> = lines
             .iter()
             .filter(|l| !l.starts_with("diff --git") && !l.starts_with("@@"))

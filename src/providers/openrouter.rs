@@ -1,0 +1,202 @@
+use std::pin::Pin;
+
+use futures::Stream;
+use futures::StreamExt;
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+
+use super::{GenerateRequest, Provider, StreamChunk};
+use crate::error::ProviderError;
+
+#[derive(Debug)]
+pub struct OpenRouterProvider {
+    client: Client,
+    api_key: String,
+    api_url: String,
+}
+
+#[derive(Serialize)]
+struct ChatRequest {
+    model: String,
+    messages: Vec<Message>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_tokens: Option<u32>,
+    temperature: f32,
+    stream: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Message {
+    role: String,
+    content: String,
+}
+
+#[derive(Deserialize)]
+struct ChatResponse {
+    choices: Vec<Choice>,
+}
+
+#[derive(Deserialize)]
+struct Choice {
+    message: MessageContent,
+}
+
+#[derive(Deserialize)]
+struct MessageContent {
+    content: String,
+}
+
+#[derive(Deserialize)]
+struct StreamResponse {
+    choices: Vec<StreamChoice>,
+}
+
+#[derive(Deserialize)]
+struct StreamChoice {
+    delta: Delta,
+    finish_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Delta {
+    content: Option<String>,
+}
+
+impl OpenRouterProvider {
+    pub fn new(api_key: &str, api_url: &str) -> Self {
+        Self {
+            client: Client::new(),
+            api_key: api_key.to_string(),
+            api_url: api_url.trim_end_matches('/').to_string(),
+        }
+    }
+
+    fn build_chat_request(&self, request: &GenerateRequest, stream: bool) -> ChatRequest {
+        ChatRequest {
+            model: request.model.clone(),
+            messages: vec![Message {
+                role: "user".to_string(),
+                content: request.prompt.clone(),
+            }],
+            max_tokens: Some(request.max_tokens),
+            temperature: request.temperature,
+            stream,
+        }
+    }
+
+    async fn send_request(
+        &self,
+        chat_request: &ChatRequest,
+    ) -> Result<reqwest::Response, ProviderError> {
+        let url = format!("{}/chat/completions", self.api_url);
+
+        let response = self
+            .client
+            .post(&url)
+            .header("Authorization", format!("Bearer {}", self.api_key))
+            .header("Content-Type", "application/json")
+            .header("HTTP-Referer", "https://github.com/commitbrew")
+            .header("X-Title", "CommitBrew")
+            .json(chat_request)
+            .send()
+            .await
+            .map_err(|e| ProviderError::RequestFailed(e.to_string()))?;
+
+        let status = response.status();
+        if status.as_u16() == 429 {
+            return Err(ProviderError::RateLimited);
+        }
+        if status.as_u16() == 404 {
+            return Err(ProviderError::ModelNotFound(
+                chat_request.model.clone(),
+            ));
+        }
+        if !status.is_success() {
+            let body = response.text().await.unwrap_or_default();
+            return Err(ProviderError::RequestFailed(format!(
+                "HTTP {status}: {body}"
+            )));
+        }
+
+        Ok(response)
+    }
+}
+
+impl Provider for OpenRouterProvider {
+    async fn generate(&self, request: &GenerateRequest) -> Result<String, ProviderError> {
+        let chat_request = self.build_chat_request(request, false);
+        let response = self.send_request(&chat_request).await?;
+
+        let chat_response: ChatResponse = response
+            .json()
+            .await
+            .map_err(|e| ProviderError::RequestFailed(e.to_string()))?;
+
+        chat_response
+            .choices
+            .first()
+            .map(|c| c.message.content.clone())
+            .ok_or_else(|| ProviderError::RequestFailed("No response from provider".to_string()))
+    }
+
+    async fn generate_stream(
+        &self,
+        request: &GenerateRequest,
+    ) -> Result<Pin<Box<dyn Stream<Item = Result<StreamChunk, ProviderError>> + Send>>, ProviderError> {
+        let chat_request = self.build_chat_request(request, true);
+        let response = self.send_request(&chat_request).await?;
+
+        let stream = response.bytes_stream().map(|chunk_result| {
+            let chunk = match chunk_result {
+                Ok(c) => c,
+                Err(e) => {
+                    return vec![Err(ProviderError::StreamingError(e.to_string()))];
+                }
+            };
+            let text = String::from_utf8_lossy(&chunk);
+
+            let mut chunks: Vec<Result<StreamChunk, ProviderError>> = Vec::new();
+            for line in text.lines() {
+                let line = line.trim();
+                if !line.starts_with("data: ") {
+                    continue;
+                }
+
+                let data = &line[6..];
+                if data == "[DONE]" {
+                    chunks.push(Ok(StreamChunk {
+                        content: String::new(),
+                        done: true,
+                    }));
+                    continue;
+                }
+
+                match serde_json::from_str::<StreamResponse>(data) {
+                    Ok(stream_response) => {
+                        if let Some(choice) = stream_response.choices.first() {
+                            let content = choice.delta.content.clone().unwrap_or_default();
+                            let done = choice.finish_reason.as_deref() == Some("stop");
+
+                            if !content.is_empty() || done {
+                                chunks.push(Ok(StreamChunk { content, done }));
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        chunks.push(Err(ProviderError::StreamingError(e.to_string())));
+                    }
+                }
+            }
+
+            chunks
+        });
+
+        let flattened = stream.flat_map(futures::stream::iter);
+
+        Ok(Box::pin(flattened))
+    }
+
+    fn name(&self) -> &str {
+        "openrouter"
+    }
+}

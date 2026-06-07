@@ -3,6 +3,7 @@ mod commit;
 mod config;
 mod error;
 mod git;
+mod providers;
 
 use clap::Parser;
 

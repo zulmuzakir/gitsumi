@@ -200,3 +200,62 @@ fn extract_filename(diff_line: &str) -> String {
 fn is_ignored_file(filename: &str) -> bool {
     IGNORED_PATTERNS.iter().any(|pattern| filename.contains(pattern))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_filename_parses_diff_header() {
+        let line = "diff --git a/src/main.rs b/src/main.rs";
+        assert_eq!(extract_filename(line), "src/main.rs");
+    }
+
+    #[test]
+    fn is_ignored_file_detects_lockfiles() {
+        assert!(is_ignored_file("package-lock.json"));
+        assert!(is_ignored_file("yarn.lock"));
+        assert!(is_ignored_file("Cargo.lock"));
+        assert!(is_ignored_file("pnpm-lock.yaml"));
+        assert!(is_ignored_file("go.sum"));
+    }
+
+    #[test]
+    fn is_ignored_file_detects_minified() {
+        assert!(is_ignored_file("app.min.js"));
+        assert!(is_ignored_file("styles.min.css"));
+    }
+
+    #[test]
+    fn is_ignored_file_allows_normal_files() {
+        assert!(!is_ignored_file("src/main.rs"));
+        assert!(!is_ignored_file("lib/index.ts"));
+        assert!(!is_ignored_file("README.md"));
+    }
+
+    #[test]
+    fn filter_diff_removes_lockfile_changes() {
+        let diff = "\
+diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,1 +1,2 @@
+ fn main() {}
++// new line
+diff --git a/package-lock.json b/package-lock.json
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,1 +1,2 @@
+-removed line
++added line";
+        let filtered = filter_diff(diff);
+        assert!(filtered.contains("src/main.rs"));
+        assert!(!filtered.contains("package-lock.json"));
+    }
+
+    #[test]
+    fn truncate_diff_keeps_small_diffs_intact() {
+        let small_diff = "a small diff under 10KB";
+        assert_eq!(truncate_diff(small_diff), small_diff);
+    }
+}

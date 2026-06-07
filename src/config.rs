@@ -344,3 +344,129 @@ fn global_config_path() -> Option<PathBuf> {
 fn local_config_path() -> Option<PathBuf> {
     std::env::current_dir().ok().map(|p| p.join(CONFIG_FILE_NAME))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_has_expected_values() {
+        let config = Config::default();
+        assert_eq!(config.provider.model, "anthropic/claude-sonnet-4");
+        assert_eq!(config.provider.api_url, "https://openrouter.ai/api/v1");
+        assert_eq!(config.commit.format, CommitFormat::Conventional);
+        assert_eq!(config.commit.language, "en");
+        assert!(config.commit.body);
+        assert_eq!(config.commit.max_subject_length, 72);
+        assert!(!config.behavior.auto_commit);
+        assert_eq!(config.behavior.generate_count, 1);
+    }
+
+    #[test]
+    fn get_api_key_returns_none_when_empty() {
+        let config = Config {
+            provider: ProviderConfig {
+                api_key: Some(String::new()),
+                ..ProviderConfig::default()
+            },
+            ..Config::default()
+        };
+        assert!(config.get_api_key().is_none());
+    }
+
+    #[test]
+    fn get_api_key_returns_some_when_set() {
+        let config = Config {
+            provider: ProviderConfig {
+                api_key: Some("sk-test-123".to_string()),
+                ..ProviderConfig::default()
+            },
+            ..Config::default()
+        };
+        assert_eq!(config.get_api_key(), Some("sk-test-123".to_string()));
+    }
+
+    #[test]
+    fn config_serializes_to_toml() {
+        let config = Config::default();
+        let toml_str = toml::to_string(&config).expect("should serialize");
+        assert!(toml_str.contains("anthropic/claude-sonnet-4"));
+        assert!(toml_str.contains("conventional"));
+    }
+
+    #[test]
+    fn config_deserializes_from_toml() {
+        let toml_str = r#"
+[provider]
+model = "openai/gpt-4o"
+api_key = "sk-test"
+
+[commit]
+format = "simple"
+language = "ja"
+body = false
+
+[behavior]
+auto_commit = true
+"#;
+        let config: Config = toml::from_str(toml_str).expect("should deserialize");
+        assert_eq!(config.provider.model, "openai/gpt-4o");
+        assert_eq!(config.commit.format, CommitFormat::Simple);
+        assert_eq!(config.commit.language, "ja");
+        assert!(!config.commit.body);
+        assert!(config.behavior.auto_commit);
+    }
+
+    #[test]
+    fn merge_prefers_override_values() {
+        let base = Config::default();
+        let override_config = Config {
+            provider: ProviderConfig {
+                model: "openai/gpt-4o".to_string(),
+                api_key: Some("sk-override".to_string()),
+                api_url: default_api_url(),
+            },
+            ..Config::default()
+        };
+        let merged = Config::merge(&base, &override_config);
+        assert_eq!(merged.provider.model, "openai/gpt-4o");
+        assert_eq!(merged.provider.api_key, Some("sk-override".to_string()));
+    }
+
+    #[test]
+    fn save_and_load_roundtrip() {
+        let dir = std::env::temp_dir().join("commitbrew_test");
+        std::fs::create_dir_all(&dir).ok();
+        let path = dir.join("test_config.toml");
+
+        let original = Config {
+            provider: ProviderConfig {
+                model: "test-model".to_string(),
+                api_key: Some("sk-test".to_string()),
+                api_url: "https://example.com/api".to_string(),
+            },
+            commit: CommitConfig {
+                format: CommitFormat::Gitmoji,
+                language: "de".to_string(),
+                body: false,
+                max_subject_length: 50,
+            },
+            behavior: BehaviorConfig {
+                auto_commit: true,
+                generate_count: 3,
+            },
+        };
+
+        original.save(&path).expect("should save");
+        let loaded = Config::merge_from_file(&Config::default(), &path).expect("should load");
+
+        assert_eq!(loaded.provider.model, "test-model");
+        assert_eq!(loaded.provider.api_key, Some("sk-test".to_string()));
+        assert_eq!(loaded.commit.format, CommitFormat::Gitmoji);
+        assert_eq!(loaded.commit.language, "de");
+        assert!(!loaded.commit.body);
+        assert_eq!(loaded.commit.max_subject_length, 50);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

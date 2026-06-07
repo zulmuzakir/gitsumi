@@ -60,3 +60,73 @@ pub fn build_messages(diff: &str, context: Option<&str>, config: &Config) -> (St
     let user = build_user_prompt(diff, context);
     (system, user)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_config() -> Config {
+        Config::default()
+    }
+
+    #[test]
+    fn system_prompt_contains_conventional_format_by_default() {
+        let config = test_config();
+        let prompt = build_system_prompt(&config);
+        assert!(prompt.contains("conventional commits"));
+    }
+
+    #[test]
+    fn system_prompt_contains_simple_format() {
+        let mut config = test_config();
+        config.commit.format = CommitFormat::Simple;
+        let prompt = build_system_prompt(&config);
+        assert!(prompt.contains("simple one-line"));
+    }
+
+    #[test]
+    fn system_prompt_contains_gitmoji_format() {
+        let mut config = test_config();
+        config.commit.format = CommitFormat::Gitmoji;
+        let prompt = build_system_prompt(&config);
+        assert!(prompt.contains("gitmoji"));
+    }
+
+    #[test]
+    fn system_prompt_includes_body_instruction() {
+        let config = test_config();
+        let prompt = build_system_prompt(&config);
+        assert!(prompt.contains("detailed body"));
+    }
+
+    #[test]
+    fn system_prompt_includes_no_body_instruction() {
+        let mut config = test_config();
+        config.commit.body = false;
+        let prompt = build_system_prompt(&config);
+        assert!(prompt.contains("Do NOT include a body"));
+    }
+
+    #[test]
+    fn user_prompt_includes_diff() {
+        let prompt = build_user_prompt("added new file", None);
+        assert!(prompt.contains("added new file"));
+        assert!(prompt.contains("Diff:"));
+    }
+
+    #[test]
+    fn user_prompt_includes_context() {
+        let prompt = build_user_prompt("diff content", Some("this fixes a bug"));
+        assert!(prompt.contains("this fixes a bug"));
+        assert!(prompt.contains("Additional context"));
+    }
+
+    #[test]
+    fn build_messages_returns_both_prompts() {
+        let config = test_config();
+        let (system, user) = build_messages("diff", None, &config);
+        assert!(!system.is_empty());
+        assert!(!user.is_empty());
+        assert!(user.contains("diff"));
+    }
+}

@@ -25,6 +25,7 @@ pub enum GitError {
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
     #[error("API key not found. Set COMMITBREW_API_KEY or run `cbrew config`")]
+    #[allow(dead_code)]
     MissingApiKey,
     #[error("Request failed: {0}")]
     RequestFailed(String),

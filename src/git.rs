@@ -50,6 +50,7 @@ pub fn get_staged_diff() -> Result<String, GitError> {
     Ok(format!("{stat_output}\n{diff}"))
 }
 
+#[allow(dead_code)]
 pub fn get_unstaged_diff() -> Result<String, GitError> {
     if !is_git_repo()? {
         return Err(GitError::NotGitRepo);
@@ -69,6 +70,7 @@ pub fn get_unstaged_diff() -> Result<String, GitError> {
     Ok(diff.to_string())
 }
 
+#[allow(dead_code)]
 pub fn get_all_diff() -> Result<String, GitError> {
     if !is_git_repo()? {
         return Err(GitError::NotGitRepo);

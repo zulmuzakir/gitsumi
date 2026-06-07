@@ -77,6 +77,7 @@ pub fn execute_commit(message: &str) -> Result<(), GitError> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn execute_commit_with_body(subject: &str, body: &str) -> Result<(), GitError> {
     let full_message = format!("{subject}\n\n{body}");
     execute_commit(&full_message)

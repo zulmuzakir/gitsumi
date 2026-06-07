@@ -19,11 +19,13 @@ pub struct StreamChunk {
 }
 
 pub trait Provider {
+    #[allow(dead_code)]
     fn generate(&self, request: &GenerateRequest) -> impl std::future::Future<Output = Result<String, ProviderError>> + Send;
     fn generate_stream(
         &self,
         request: &GenerateRequest,
     ) -> impl std::future::Future<Output = Result<Pin<Box<dyn Stream<Item = Result<StreamChunk, ProviderError>> + Send>>, ProviderError>> + Send;
+    #[allow(dead_code)]
     fn name(&self) -> &str;
 }
 

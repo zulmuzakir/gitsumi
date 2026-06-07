@@ -32,16 +32,19 @@ struct Message {
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct ChatResponse {
     choices: Vec<Choice>,
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct Choice {
     message: MessageContent,
 }
 
 #[derive(Deserialize)]
+#[allow(dead_code)]
 struct MessageContent {
     content: String,
 }

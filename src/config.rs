@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use colored::Colorize;
+use dialoguer::{Input, Password, Select};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CommitBrewError, ConfigError};
@@ -134,6 +136,98 @@ fn default_generate_count() -> u8 {
 }
 
 impl Config {
+    pub fn run_setup_wizard() -> Result<Self, CommitBrewError> {
+        eprintln!();
+        eprintln!("{}", "  Commit Brew - Setup Wizard".cyan().bold());
+        eprintln!("{}", "  ──────────────────────────".cyan());
+        eprintln!();
+
+        let models = [
+            "anthropic/claude-sonnet-4",
+            "anthropic/claude-3.5-haiku",
+            "openai/gpt-4o",
+            "openai/gpt-4o-mini",
+            "google/gemini-2.5-flash",
+            "google/gemini-2.5-pro",
+            "meta-llama/llama-4-maverick",
+            "deepseek/deepseek-chat-v3",
+        ];
+
+        let model_index = Select::new()
+            .with_prompt("  Default model")
+            .items(&models)
+            .default(0)
+            .interact()
+            .unwrap_or(0);
+
+        let model = if model_index < models.len() {
+            models[model_index].to_string()
+        } else {
+            Input::new()
+                .with_prompt("  Custom model")
+                .interact_text()
+                .unwrap_or_else(|_| models[0].to_string())
+        };
+
+        let api_key: String = Password::new()
+            .with_prompt("  OpenRouter API key")
+            .interact()
+            .unwrap_or_default();
+
+        let formats = ["conventional", "simple", "gitmoji"];
+        let format_index = Select::new()
+            .with_prompt("  Commit format")
+            .items(&formats)
+            .default(0)
+            .interact()
+            .unwrap_or(0);
+
+        let format = match format_index {
+            0 => CommitFormat::Conventional,
+            1 => CommitFormat::Simple,
+            _ => CommitFormat::Gitmoji,
+        };
+
+        let include_body = Select::new()
+            .with_prompt("  Include commit body?")
+            .items(&["Yes", "No"])
+            .default(0)
+            .interact()
+            .unwrap_or(0)
+            == 0;
+
+        let language: String = Input::new()
+            .with_prompt("  Language")
+            .default("en".to_string())
+            .interact_text()
+            .unwrap_or_else(|_| "en".to_string());
+
+        let config = Config {
+            provider: ProviderConfig {
+                model,
+                api_key: Some(api_key),
+                api_url: default_api_url(),
+            },
+            commit: CommitConfig {
+                format,
+                language,
+                body: include_body,
+                max_subject_length: default_max_subject_length(),
+            },
+            behavior: BehaviorConfig {
+                auto_commit: false,
+                generate_count: default_generate_count(),
+            },
+        };
+
+        config.save_global()?;
+        eprintln!();
+        eprintln!("{}", "  Config saved to ~/.commitbrew.toml".green().bold());
+        eprintln!();
+
+        Ok(config)
+    }
+
     pub fn load() -> Result<Self, CommitBrewError> {
         let mut config = Self::default();
 

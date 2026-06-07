@@ -50,4 +50,6 @@ pub enum Commands {
 pub enum ConfigAction {
     /// Display current configuration
     Show,
+    /// Interactive setup wizard
+    Setup,
 }

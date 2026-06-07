@@ -33,6 +33,9 @@ async fn main() -> anyhow::Result<()> {
 
 fn handle_config(action: Option<ConfigAction>, config: &Config) -> anyhow::Result<()> {
     match action {
+        Some(ConfigAction::Setup) => {
+            Config::run_setup_wizard()?;
+        }
         Some(ConfigAction::Show) | None => {
             let content = toml::to_string_pretty(config)
                 .unwrap_or_else(|_| "Failed to serialize config".to_string());

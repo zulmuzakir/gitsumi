@@ -1,4 +1,5 @@
 mod cli;
+mod commit;
 mod config;
 mod error;
 mod git;

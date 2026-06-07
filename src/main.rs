@@ -115,8 +115,14 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
         temperature: 0.7,
     };
 
-    let stream = provider.generate_stream(&request).await?;
-    let raw_response = display_stream(stream).await?;
+    let raw_response = if cli.no_stream {
+        eprintln!("  {} ", "Generating commit...".cyan().bold());
+        eprintln!();
+        provider.generate(&request).await?
+    } else {
+        let stream = provider.generate_stream(&request).await?;
+        display_stream(stream).await?
+    };
 
     let parsed = parse_commit_message(&raw_response);
     let message = format_commit_message(&parsed);
@@ -158,8 +164,14 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
             }
             ReviewAction::Regenerate => {
                 eprintln!();
-                let stream = provider.generate_stream(&request).await?;
-                let raw_response = display_stream(stream).await?;
+                let raw_response = if cli.no_stream {
+                    eprintln!("  {} ", "Generating commit...".cyan().bold());
+                    eprintln!();
+                    provider.generate(&request).await?
+                } else {
+                    let stream = provider.generate_stream(&request).await?;
+                    display_stream(stream).await?
+                };
                 let parsed = parse_commit_message(&raw_response);
                 let message = format_commit_message(&parsed);
                 print_commit_message(&message);

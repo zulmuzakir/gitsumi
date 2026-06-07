@@ -35,6 +35,10 @@ pub struct Cli {
     /// Override model for this run
     #[arg(short, long)]
     pub model: Option<String>,
+
+    /// Disable streaming, wait for full response
+    #[arg(long)]
+    pub no_stream: bool,
 }
 
 #[derive(Subcommand)]

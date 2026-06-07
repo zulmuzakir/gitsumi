@@ -32,19 +32,16 @@ struct Message {
 }
 
 #[derive(Deserialize)]
-#[allow(dead_code)]
 struct ChatResponse {
     choices: Vec<Choice>,
 }
 
 #[derive(Deserialize)]
-#[allow(dead_code)]
 struct Choice {
     message: MessageContent,
 }
 
 #[derive(Deserialize)]
-#[allow(dead_code)]
 struct MessageContent {
     content: String,
 }
@@ -199,6 +196,7 @@ impl Provider for OpenRouterProvider {
         Ok(Box::pin(flattened))
     }
 
+    #[allow(dead_code)]
     fn name(&self) -> &str {
         "openrouter"
     }

@@ -4,6 +4,7 @@ mod config;
 mod error;
 mod git;
 mod providers;
+mod streaming;
 
 use clap::Parser;
 

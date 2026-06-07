@@ -108,3 +108,95 @@ pub fn stage_all() -> Result<(), GitError> {
 
     Ok(())
 }
+
+const IGNORED_PATTERNS: &[&str] = &[
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "Cargo.lock",
+    "go.sum",
+    "poetry.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    ".min.js",
+    ".min.css",
+    ".generated.",
+    ".pb.go",
+    ".graphql.generated.",
+];
+
+const MAX_DIFF_SIZE: usize = 100_000;
+const LARGE_DIFF_THRESHOLD: usize = 10_000;
+const MAX_FILE_DIFF_SIZE: usize = 10_000;
+
+pub fn filter_diff(diff: &str) -> String {
+    let mut result = String::with_capacity(diff.len());
+    let mut current_file = String::new();
+    let mut current_chunk = String::new();
+    let mut in_ignored_file = false;
+
+    for line in diff.lines() {
+        if line.starts_with("diff --git") {
+            if !current_chunk.is_empty() && !in_ignored_file {
+                result.push_str(&current_chunk);
+                result.push('\n');
+            }
+            current_chunk = line.to_string();
+            current_chunk.push('\n');
+            current_file = extract_filename(line);
+            in_ignored_file = is_ignored_file(&current_file);
+        } else if !in_ignored_file {
+            if current_chunk.len() < MAX_FILE_DIFF_SIZE {
+                current_chunk.push_str(line);
+                current_chunk.push('\n');
+            }
+        }
+    }
+
+    if !current_chunk.is_empty() && !in_ignored_file {
+        result.push_str(&current_chunk);
+    }
+
+    result
+}
+
+pub fn truncate_diff(diff: &str) -> String {
+    let byte_size = diff.len();
+
+    if byte_size <= LARGE_DIFF_THRESHOLD {
+        return diff.to_string();
+    }
+
+    if byte_size > MAX_DIFF_SIZE {
+        let mut lines: Vec<&str> = diff.lines().collect();
+        let stat_lines: Vec<&str> = lines
+            .iter()
+            .filter(|l| !l.starts_with("diff --git") && !l.starts_with("@@"))
+            .take(50)
+            .copied()
+            .collect();
+
+        let mut result = String::from("Large diff detected. Showing file summary:\n\n");
+        for line in &stat_lines {
+            result.push_str(line);
+            result.push('\n');
+        }
+        result.push_str("\n---\nDiff was truncated. Committing based on file changes summary.\n");
+        return result;
+    }
+
+    diff.to_string()
+}
+
+fn extract_filename(diff_line: &str) -> String {
+    let parts: Vec<&str> = diff_line.split_whitespace().collect();
+    parts
+        .iter()
+        .nth(3)
+        .map(|s| s.trim_start_matches("b/").to_string())
+        .unwrap_or_default()
+}
+
+fn is_ignored_file(filename: &str) -> bool {
+    IGNORED_PATTERNS.iter().any(|pattern| filename.contains(pattern))
+}

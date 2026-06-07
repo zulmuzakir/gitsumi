@@ -3,6 +3,7 @@ mod commit;
 mod config;
 mod error;
 mod git;
+mod prompt;
 mod providers;
 mod streaming;
 

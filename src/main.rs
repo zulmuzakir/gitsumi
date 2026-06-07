@@ -1,3 +1,3 @@
 fn main() {
-    println!("Hello, world!");
+    println!("Commit Brew - AI-powered git commit generator");
 }

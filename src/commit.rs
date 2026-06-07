@@ -77,7 +77,6 @@ pub fn execute_commit(message: &str) -> Result<(), GitError> {
     Ok(())
 }
 
-#[allow(dead_code)]
 pub fn execute_commit_with_body(subject: &str, body: &str) -> Result<(), GitError> {
     let full_message = format!("{subject}\n\n{body}");
     execute_commit(&full_message)
@@ -87,6 +86,13 @@ pub fn format_commit_message(parsed: &ParsedCommit) -> String {
     match &parsed.body {
         Some(body) => format!("{}\n\n{}", parsed.subject, body),
         None => parsed.subject.clone(),
+    }
+}
+
+pub fn commit_parsed(parsed: &ParsedCommit) -> Result<(), GitError> {
+    match &parsed.body {
+        Some(body) => execute_commit_with_body(&parsed.subject, body),
+        None => execute_commit(&parsed.subject),
     }
 }
 

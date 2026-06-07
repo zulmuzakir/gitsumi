@@ -13,7 +13,7 @@ use clap::Parser;
 use colored::Colorize;
 
 use crate::cli::{Cli, Commands, ConfigAction};
-use crate::commit::{edit_in_editor, execute_commit, format_commit_message, interactive_review, parse_commit_message, ReviewAction};
+use crate::commit::{commit_parsed, edit_in_editor, execute_commit, format_commit_message, interactive_review, parse_commit_message, ReviewAction};
 use crate::config::Config;
 use crate::git::{filter_diff, get_staged_diff, stage_all, truncate_diff};
 use crate::prompt::build_messages;
@@ -127,7 +127,7 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
     }
 
     if cli.yes || config.behavior.auto_commit {
-        execute_commit(&message)?;
+        commit_parsed(&parsed)?;
         eprintln!("{}", "  Committed!".green().bold());
         return Ok(());
     }
@@ -145,7 +145,7 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
     loop {
         match interactive_review(&message) {
             ReviewAction::Accept => {
-                execute_commit(&message)?;
+                commit_parsed(&parsed)?;
                 eprintln!("{}", "  Committed!".green().bold());
                 break;
             }

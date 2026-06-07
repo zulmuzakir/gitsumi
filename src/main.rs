@@ -1,6 +1,9 @@
+mod cli;
 mod error;
 
+use clap::Parser;
+
 fn main() -> anyhow::Result<()> {
-    println!("Commit Brew - AI-powered git commit generator");
+    let _cli = cli::Cli::parse();
     Ok(())
 }

@@ -1,8 +1,8 @@
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "cbrew")]
-#[command(bin_name = "cbrew")]
+#[command(name = "gitsumi")]
+#[command(bin_name = "gitsumi")]
 #[command(version, about = "AI-powered git commit message generator")]
 pub struct Cli {
     #[command(subcommand)]

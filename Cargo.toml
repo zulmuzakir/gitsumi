@@ -1,11 +1,11 @@
 [package]
-name = "commitbrew"
+name = "gitsumi"
 version = "0.1.0"
 edition = "2024"
 description = "AI-powered git commit message generator"
 
 [[bin]]
-name = "cbrew"
+name = "gitsumi"
 path = "src/main.rs"
 
 [dependencies]

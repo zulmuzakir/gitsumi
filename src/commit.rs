@@ -136,7 +136,7 @@ pub fn edit_in_editor(message: &str) -> Option<String> {
     let editor = std::env::var("EDITOR").unwrap_or_else(|_| "vim".to_string());
 
     let mut temp_file = std::env::temp_dir();
-    temp_file.push("commitbrew-edit.msg");
+    temp_file.push("gitsumi-edit.msg");
     std::fs::write(&temp_file, message).ok()?;
 
     let status = Command::new(&editor)

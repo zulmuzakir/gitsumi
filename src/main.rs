@@ -52,10 +52,10 @@ fn eprint_error(err: &anyhow::Error) {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
     } else if msg.contains("API key not found") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
-        eprintln!("       Run {} to set up your API key.", "cbrew config setup".cyan());
+        eprintln!("       Run {} to set up your API key.", "gitsumi config setup".cyan());
     } else if msg.contains("No model configured") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
-        eprintln!("       Run {} to set your model.", "cbrew config setup".cyan());
+        eprintln!("       Run {} to set your model.", "gitsumi config setup".cyan());
     } else if msg.contains("Not a git repository") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
     } else if msg.contains("Rate limited") {

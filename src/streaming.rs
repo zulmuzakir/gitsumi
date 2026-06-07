@@ -9,8 +9,8 @@ use crate::providers::StreamChunk;
 
 pub fn print_banner() {
     eprintln!();
-    eprintln!("{}", "  Commit Brew".magenta().bold());
-    eprintln!("{}", "  ───────────".magenta());
+    eprintln!("{}", "  Gitsumi".magenta().bold());
+    eprintln!("{}", "  ───────".magenta());
     eprintln!();
 }
 

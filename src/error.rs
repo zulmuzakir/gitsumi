@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
-pub enum CommitBrewError {
+pub enum GitsumiError {
     #[error("{0}")]
     Git(#[from] GitError),
     #[error("{0}")]
@@ -12,7 +12,7 @@ pub enum CommitBrewError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
-    #[error("No staged changes found. Use `git add` or `cbrew -a`")]
+    #[error("No staged changes found. Use `git add` or `gitsumi -a`")]
     NoStagedChanges,
     #[error("Failed to execute git: {0}")]
     ExecutionFailed(String),
@@ -24,7 +24,7 @@ pub enum GitError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProviderError {
-    #[error("API key not found. Set COMMITBREW_API_KEY or run `cbrew config setup`")]
+    #[error("API key not found. Set GITSUMI_API_KEY or run `gitsumi config setup`")]
     MissingApiKey,
     #[error("Request failed: {0}")]
     RequestFailed(String),
@@ -32,7 +32,7 @@ pub enum ProviderError {
     StreamingError(String),
     #[error("Rate limited by provider. Try again in a moment.")]
     RateLimited,
-    #[error("No model configured. Run `cbrew config setup` to set your model and API key")]
+    #[error("No model configured. Run `gitsumi config setup` to set your model and API key")]
     MissingModel,
     #[error("Model not found: {0}")]
     ModelNotFound(String),

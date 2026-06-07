@@ -1,12 +1,14 @@
-# Commit Brew
+# Gitsumi
 
 AI-powered git commit message generator written in Rust.
 
 Generates conventional commit messages from your staged changes using AI, with real-time streaming, interactive review, and OpenRouter support (accessing 100+ models).
 
+**gitsumi** (git + 墨/sumi = "ink") — the ink that writes your git commits.
+
 ## Features
 
-- Real-time streaming - watch the commit message being brewed
+- Real-time streaming - watch the commit message being generated
 - Non-streaming mode - instant response with `--no-stream`
 - Interactive review - accept, edit, regenerate, or abort
 - Smart diff filtering - ignores lockfiles, minified files, and generated code
@@ -21,8 +23,8 @@ Generates conventional commit messages from your staged changes using AI, with r
 From source:
 
 ```bash
-git clone https://github.com/user/commitbrew.git
-cd commitbrew
+git clone https://github.com/user/gitsumi.git
+cd gitsumi
 cargo install --path .
 ```
 
@@ -30,26 +32,26 @@ cargo install --path .
 
 ```bash
 # First time: set up your model and API key
-cbrew config setup
+gitsumi config setup
 
 # Stage your changes, then generate a commit
 git add .
-cbrew
+gitsumi
 ```
 
 ## Usage
 
 ```
-cbrew                        # Generate commit from staged diff, interactive review
-cbrew -y                     # Auto-commit without review
-cbrew -a                     # Stage all changes first, then generate
-cbrew -d                     # Dry run - preview without committing
-cbrew -e                     # Open in $EDITOR before committing
-cbrew -c "fixes auth"        # Add extra context to the prompt
-cbrew -m "openai/gpt-4o"     # Override model for this run
-cbrew --no-stream            # Wait for full response (no streaming)
-cbrew config show            # Display current configuration
-cbrew config setup           # Interactive setup wizard
+gitsumi                        # Generate commit from staged diff, interactive review
+gitsumi -y                     # Auto-commit without review
+gitsumi -a                     # Stage all changes first, then generate
+gitsumi -d                     # Dry run - preview without committing
+gitsumi -e                     # Open in $EDITOR before committing
+gitsumi -c "fixes auth"        # Add extra context to the prompt
+gitsumi -m "openai/gpt-4o"     # Override model for this run
+gitsumi --no-stream            # Wait for full response (no streaming)
+gitsumi config show            # Display current configuration
+gitsumi config setup           # Interactive setup wizard
 ```
 
 ## Configuration
@@ -57,8 +59,8 @@ cbrew config setup           # Interactive setup wizard
 Config is loaded in this order (later overrides earlier):
 
 1. Built-in defaults
-2. `~/.commitbrew.toml` (global)
-3. `.commitbrew.toml` in repo root (project-level)
+2. `~/.gitsumi.toml` (global)
+3. `.gitsumi.toml` in repo root (project-level)
 4. Environment variables
 5. CLI flags
 
@@ -66,8 +68,8 @@ Config is loaded in this order (later overrides earlier):
 
 ```toml
 [provider]
-model = ""                       # required - set via cbrew config setup
-api_key = ""                     # or use COMMITBREW_API_KEY env var
+model = ""                       # required - set via gitsumi config setup
+api_key = ""                     # or use GITSUMI_API_KEY env var
 api_url = "https://openrouter.ai/api/v1"
 
 [commit]
@@ -85,24 +87,26 @@ generate_count = 1
 
 | Variable | Maps To |
 |---|---|
-| `COMMITBREW_API_KEY` | `provider.api_key` |
-| `COMMITBREW_MODEL` | `provider.model` |
-| `COMMITBREW_API_URL` | `provider.api_url` |
-| `COMMITBREW_LANGUAGE` | `commit.language` |
-| `COMMITBREW_FORMAT` | `commit.format` |
+| `GITSUMI_API_KEY` | `provider.api_key` |
+| `GITSUMI_MODEL` | `provider.model` |
+| `GITSUMI_API_URL` | `provider.api_url` |
+| `GITSUMI_LANGUAGE` | `commit.language` |
+| `GITSUMI_FORMAT` | `commit.format` |
 
 ### Setup Wizard
 
-Run `cbrew config setup` for an interactive wizard that guides you through:
+Run `gitsumi config setup` for an interactive wizard that guides you through:
 
 - Model name (free text - type any OpenRouter model ID)
 - API key input (masked)
 - Commit format preference
 - Language and body settings
 
+Re-running the wizard detects your existing config and pre-fills current values. Press Enter to keep any field.
+
 ## Supported Models
 
-Commit Brew uses [OpenRouter](https://openrouter.ai/) as its AI gateway. One API key gives you access to 100+ models including:
+Gitsumi uses [OpenRouter](https://openrouter.ai/) as its AI gateway. One API key gives you access to 100+ models including:
 
 | Model | ID |
 |---|---|
@@ -142,7 +146,7 @@ add session timeout handling
 
 ## Smart Diff Handling
 
-Commit Brew automatically:
+Gitsumi automatically:
 
 - Filters out lockfiles (`package-lock.json`, `yarn.lock`, `Cargo.lock`, `go.sum`, etc.)
 - Skips minified files (`.min.js`, `.min.css`)
@@ -182,7 +186,7 @@ src/
 # Build
 cargo build
 
-# Run tests (27 tests)
+# Run tests (30 tests)
 cargo test
 
 # Check formatting

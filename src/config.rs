@@ -4,14 +4,14 @@ use colored::Colorize;
 use dialoguer::{Input, Password, Select};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{CommitBrewError, ConfigError};
+use crate::error::{ConfigError, GitsumiError};
 
-const CONFIG_FILE_NAME: &str = ".commitbrew.toml";
-const ENV_API_KEY: &str = "COMMITBREW_API_KEY";
-const ENV_MODEL: &str = "COMMITBREW_MODEL";
-const ENV_API_URL: &str = "COMMITBREW_API_URL";
-const ENV_LANGUAGE: &str = "COMMITBREW_LANGUAGE";
-const ENV_FORMAT: &str = "COMMITBREW_FORMAT";
+const CONFIG_FILE_NAME: &str = ".gitsumi.toml";
+const ENV_API_KEY: &str = "GITSUMI_API_KEY";
+const ENV_MODEL: &str = "GITSUMI_MODEL";
+const ENV_API_URL: &str = "GITSUMI_API_URL";
+const ENV_LANGUAGE: &str = "GITSUMI_LANGUAGE";
+const ENV_FORMAT: &str = "GITSUMI_FORMAT";
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct Config {
@@ -136,13 +136,13 @@ fn default_generate_count() -> u8 {
 }
 
 impl Config {
-    pub fn run_setup_wizard() -> Result<Self, CommitBrewError> {
+    pub fn run_setup_wizard() -> Result<Self, GitsumiError> {
         let existing = Config::load().unwrap_or_default();
         let has_existing = !existing.provider.model.is_empty()
             || existing.provider.api_key.as_ref().is_some_and(|k| !k.is_empty());
 
         eprintln!();
-        eprintln!("{}", "  Commit Brew - Setup Wizard".cyan().bold());
+        eprintln!("{}", "  Gitsumi - Setup Wizard".cyan().bold());
         eprintln!("{}", "  ──────────────────────────".cyan());
         eprintln!();
 
@@ -181,7 +181,7 @@ impl Config {
             .unwrap_or_default();
 
         if model.trim().is_empty() {
-            return Err(CommitBrewError::Config(ConfigError::InvalidValue {
+            return Err(GitsumiError::Config(ConfigError::InvalidValue {
                 key: "model".to_string(),
                 reason: "model cannot be empty".to_string(),
             }));
@@ -262,13 +262,13 @@ impl Config {
 
         config.save_global()?;
         eprintln!();
-        eprintln!("{}", "  Config saved to ~/.commitbrew.toml".green().bold());
+        eprintln!("{}", "  Config saved to ~/.gitsumi.toml".green().bold());
         eprintln!();
 
         Ok(config)
     }
 
-    pub fn load() -> Result<Self, CommitBrewError> {
+    pub fn load() -> Result<Self, GitsumiError> {
         let mut config = Self::default();
 
         if let Some(global_path) = global_config_path() {
@@ -288,14 +288,14 @@ impl Config {
         Ok(config)
     }
 
-    pub fn save(&self, path: &PathBuf) -> Result<(), CommitBrewError> {
+    pub fn save(&self, path: &PathBuf) -> Result<(), GitsumiError> {
         let content = toml::to_string_pretty(self)
             .map_err(|e| ConfigError::ParseError(e.to_string()))?;
         std::fs::write(path, content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         Ok(())
     }
 
-    pub fn save_global(&self) -> Result<(), CommitBrewError> {
+    pub fn save_global(&self) -> Result<(), GitsumiError> {
         let path = global_config_path()
             .ok_or_else(|| ConfigError::FileNotFound(PathBuf::from("~")))?;
         if let Some(parent) = path.parent() {
@@ -309,7 +309,7 @@ impl Config {
         self.provider.api_key.clone().filter(|k| !k.is_empty())
     }
 
-    fn merge_from_file(base: &Config, path: &PathBuf) -> Result<Config, CommitBrewError> {
+    fn merge_from_file(base: &Config, path: &PathBuf) -> Result<Config, GitsumiError> {
         let content = std::fs::read_to_string(path)
             .map_err(|_| ConfigError::FileNotFound(path.clone()))?;
         let file_config: Config = toml::from_str(&content)
@@ -484,7 +484,7 @@ auto_commit = true
 
     #[test]
     fn save_and_load_roundtrip() {
-        let dir = std::env::temp_dir().join("commitbrew_test");
+        let dir = std::env::temp_dir().join("gitsumi_test");
         std::fs::create_dir_all(&dir).ok();
         let path = dir.join("test_config.toml");
 

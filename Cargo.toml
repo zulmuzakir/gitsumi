@@ -3,6 +3,9 @@ name = "gitsumi"
 version = "0.1.0"
 edition = "2024"
 description = "AI-powered git commit message generator"
+repository = "https://codeberg.org/komorebi26/gitsumi"
+homepage = "https://codeberg.org/komorebi26/gitsumi"
+license = "MIT"
 
 [[bin]]
 name = "gitsumi"

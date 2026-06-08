@@ -95,7 +95,6 @@ impl OpenRouterProvider {
             .post(&url)
             .header("Authorization", format!("Bearer {}", self.api_key))
             .header("Content-Type", "application/json")
-            .header("HTTP-Referer", "https://github.com/gitsumi")
             .header("X-Title", "Gitsumi")
             .json(chat_request)
             .send()

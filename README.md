@@ -23,7 +23,7 @@ Generates conventional commit messages from your staged changes using AI, with r
 From source:
 
 ```bash
-git clone https://github.com/user/gitsumi.git
+git clone https://codeberg.org/komorebi26/gitsumi.git
 cd gitsumi
 cargo install --path .
 ```

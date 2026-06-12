@@ -1,10 +1,10 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use colored::Colorize;
 use dialoguer::{Input, Password, Select};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{ConfigError, AppError};
+use crate::error::{AppError, ConfigError};
 
 const CONFIG_FILE_NAME: &str = ".gitsumi.toml";
 const ENV_API_KEY: &str = "GITSUMI_API_KEY";
@@ -13,62 +13,72 @@ const ENV_API_URL: &str = "GITSUMI_API_URL";
 const ENV_LANGUAGE: &str = "GITSUMI_LANGUAGE";
 const ENV_FORMAT: &str = "GITSUMI_FORMAT";
 
-#[derive(Debug, Deserialize, Serialize, Clone)]
+/// Application configuration, loaded from global/local TOML files and env vars.
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct Config {
+    /// LLM provider settings.
     #[serde(default)]
     pub provider: ProviderConfig,
+    /// Commit message formatting preferences.
     #[serde(default)]
     pub commit: CommitConfig,
+    /// Runtime behavior flags.
     #[serde(default)]
     pub behavior: BehaviorConfig,
 }
 
+/// LLM provider settings (API key, model, URL).
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ProviderConfig {
+    /// Model identifier (e.g. `openai/gpt-4o`).
     #[serde(default = "default_model")]
     pub model: String,
+    /// API key for the provider.
     #[serde(default)]
     pub api_key: Option<String>,
+    /// Base URL for the provider API.
     #[serde(default = "default_api_url")]
     pub api_url: String,
 }
 
+/// Commit message formatting preferences.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct CommitConfig {
+    /// Commit message style.
     #[serde(default = "default_format")]
     pub format: CommitFormat,
+    /// Language code for the commit message.
     #[serde(default = "default_language")]
     pub language: String,
+    /// Whether to include a commit body.
     #[serde(default = "default_body")]
     pub body: bool,
+    /// Maximum length of the subject line.
     #[serde(default = "default_max_subject_length")]
     pub max_subject_length: usize,
 }
 
+/// Runtime behavior flags.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct BehaviorConfig {
+    /// Skip interactive review and commit immediately.
     #[serde(default)]
     pub auto_commit: bool,
+    /// Number of message variations to generate.
     #[serde(default = "default_generate_count")]
     pub generate_count: u8,
 }
 
+/// Supported commit message formats.
 #[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum CommitFormat {
+    /// `type(scope): description` style.
     Conventional,
+    /// Plain one-line message.
     Simple,
+    /// `:emoji: description` style.
     Gitmoji,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            provider: ProviderConfig::default(),
-            commit: CommitConfig::default(),
-            behavior: BehaviorConfig::default(),
-        }
-    }
 }
 
 impl Default for ProviderConfig {
@@ -136,28 +146,36 @@ fn default_generate_count() -> u8 {
 }
 
 impl Config {
+    /// Runs the interactive setup wizard to configure model, API key, and preferences.
+    ///
+    /// # Errors
+    /// Returns [`AppError::Config`] if the model is empty or saving fails.
+    #[expect(clippy::too_many_lines)]
     pub fn run_setup_wizard() -> Result<Self, AppError> {
         let existing = Config::load().unwrap_or_default();
         let has_existing = !existing.provider.model.is_empty()
-            || existing.provider.api_key.as_ref().is_some_and(|k| !k.is_empty());
+            || existing
+                .provider
+                .api_key
+                .as_ref()
+                .is_some_and(|k| !k.is_empty());
 
         eprintln!();
         eprintln!("{}", "  Gitsumi - Setup Wizard".cyan().bold());
         eprintln!("{}", "  ──────────────────────────".cyan());
         eprintln!();
 
-        if has_existing {
-            if let Some(path) = global_config_path() {
-                if path.exists() {
-                    eprintln!(
-                        "  {} {}",
-                        "Existing config found at".dimmed(),
-                        path.display().to_string().dimmed()
-                    );
-                    eprintln!("  {}", "Press Enter to keep current value.".dimmed());
-                    eprintln!();
-                }
-            }
+        if has_existing
+            && let Some(path) = global_config_path()
+            && path.exists()
+        {
+            eprintln!(
+                "  {} {}",
+                "Existing config found at".dimmed(),
+                path.display().to_string().dimmed()
+            );
+            eprintln!("  {}", "Press Enter to keep current value.".dimmed());
+            eprintln!();
         }
 
         eprintln!("  Popular models:");
@@ -178,7 +196,7 @@ impl Config {
             .with_prompt("  Model")
             .default(model_default)
             .interact_text()
-            .unwrap_or_default();
+            .map_err(|e| ConfigError::InputError(e.to_string()))?;
 
         if model.trim().is_empty() {
             return Err(AppError::Config(ConfigError::InvalidValue {
@@ -188,15 +206,15 @@ impl Config {
         }
 
         let api_key = match existing.get_api_key() {
-            Some(ref key) => {
+            Some(key) => {
                 let masked = mask_api_key(key);
                 let input: String = Input::new()
                     .with_prompt(format!("  OpenRouter API key [{masked}]"))
                     .default(String::new())
                     .interact_text()
-                    .unwrap_or_default();
+                    .map_err(|e| ConfigError::InputError(e.to_string()))?;
                 if input.trim().is_empty() {
-                    key.clone()
+                    key.to_string()
                 } else {
                     input
                 }
@@ -204,7 +222,7 @@ impl Config {
             None => Password::new()
                 .with_prompt("  OpenRouter API key")
                 .interact()
-                .unwrap_or_default(),
+                .map_err(|e| ConfigError::InputError(e.to_string()))?,
         };
 
         let formats = ["conventional", "simple", "gitmoji"];
@@ -216,10 +234,10 @@ impl Config {
 
         let format_index = Select::new()
             .with_prompt("  Commit format")
-            .items(&formats)
+            .items(formats)
             .default(current_format_index)
             .interact()
-            .unwrap_or(0);
+            .map_err(|e| ConfigError::InputError(e.to_string()))?;
 
         let format = match format_index {
             0 => CommitFormat::Conventional,
@@ -227,20 +245,20 @@ impl Config {
             _ => CommitFormat::Gitmoji,
         };
 
-        let body_default = if existing.commit.body { 0 } else { 1 };
+        let body_default = usize::from(!existing.commit.body);
         let include_body = Select::new()
             .with_prompt("  Include commit body?")
-            .items(&["Yes", "No"])
+            .items(["Yes", "No"])
             .default(body_default)
             .interact()
-            .unwrap_or(0)
+            .map_err(|e| ConfigError::InputError(e.to_string()))?
             == 0;
 
         let language: String = Input::new()
             .with_prompt("  Language")
-            .default(existing.commit.language.clone())
+            .default(existing.commit.language)
             .interact_text()
-            .unwrap_or_else(|_| "en".to_string());
+            .map_err(|e| ConfigError::InputError(e.to_string()))?;
 
         let config = Config {
             provider: ProviderConfig {
@@ -268,19 +286,23 @@ impl Config {
         Ok(config)
     }
 
+    /// Loads configuration by merging global, local, and environment values.
+    ///
+    /// # Errors
+    /// Returns [`AppError::Config`] if config files exist but cannot be parsed.
     pub fn load() -> Result<Self, AppError> {
         let mut config = Self::default();
 
-        if let Some(global_path) = global_config_path() {
-            if global_path.exists() {
-                config = Self::merge_from_file(&config, &global_path)?;
-            }
+        if let Some(global_path) = global_config_path()
+            && global_path.exists()
+        {
+            config = Self::merge_from_file(&config, &global_path)?;
         }
 
-        if let Some(local_path) = local_config_path() {
-            if local_path.exists() {
-                config = Self::merge_from_file(&config, &local_path)?;
-            }
+        if let Some(local_path) = local_config_path()
+            && local_path.exists()
+        {
+            config = Self::merge_from_file(&config, &local_path)?;
         }
 
         config.merge_env_vars();
@@ -288,60 +310,69 @@ impl Config {
         Ok(config)
     }
 
-    pub fn save(&self, path: &PathBuf) -> Result<(), AppError> {
-        let content = toml::to_string_pretty(self)
-            .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+    /// Saves the configuration to a TOML file at the given path.
+    ///
+    /// # Errors
+    /// Returns [`AppError::Config`] if serialization or file write fails.
+    pub fn save(&self, path: &Path) -> Result<(), AppError> {
+        let content =
+            toml::to_string_pretty(self).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         std::fs::write(path, content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         Ok(())
     }
 
+    /// Saves the configuration to the global `~/.gitsumi.toml` file.
+    ///
+    /// # Errors
+    /// Returns [`AppError::Config`] if the home directory is unavailable or saving fails.
     pub fn save_global(&self) -> Result<(), AppError> {
-        let path = global_config_path()
-            .ok_or_else(|| ConfigError::FileNotFound(PathBuf::from("~")))?;
+        let path =
+            global_config_path().ok_or_else(|| ConfigError::FileNotFound(PathBuf::from("~")))?;
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+            std::fs::create_dir_all(parent).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         }
         self.save(&path)
     }
 
-    pub fn get_api_key(&self) -> Option<String> {
-        self.provider.api_key.clone().filter(|k| !k.is_empty())
+    /// Returns the API key if set and non-empty.
+    #[must_use]
+    pub fn get_api_key(&self) -> Option<&str> {
+        self.provider.api_key.as_deref().filter(|k| !k.is_empty())
     }
 
-    fn merge_from_file(base: &Config, path: &PathBuf) -> Result<Config, AppError> {
+    fn merge_from_file(base: &Config, path: &Path) -> Result<Config, AppError> {
         let content = std::fs::read_to_string(path)
-            .map_err(|_| ConfigError::FileNotFound(path.clone()))?;
-        let file_config: Config = toml::from_str(&content)
-            .map_err(|e| ConfigError::ParseError(e.to_string()))?;
+            .map_err(|_| ConfigError::FileNotFound(path.to_path_buf()))?;
+        let file_config: Config =
+            toml::from_str(&content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         Ok(Self::merge(base, &file_config))
     }
 
     fn merge(base: &Config, override_config: &Config) -> Config {
         Config {
             provider: ProviderConfig {
-                model: if override_config.provider.model != default_model() {
-                    override_config.provider.model.clone()
-                } else {
+                model: if override_config.provider.model == default_model() {
                     base.provider.model.clone()
+                } else {
+                    override_config.provider.model.clone()
                 },
                 api_key: override_config
                     .provider
                     .api_key
                     .clone()
                     .or_else(|| base.provider.api_key.clone()),
-                api_url: if override_config.provider.api_url != default_api_url() {
-                    override_config.provider.api_url.clone()
-                } else {
+                api_url: if override_config.provider.api_url == default_api_url() {
                     base.provider.api_url.clone()
+                } else {
+                    override_config.provider.api_url.clone()
                 },
             },
             commit: CommitConfig {
                 format: override_config.commit.format.clone(),
-                language: if override_config.commit.language != default_language() {
-                    override_config.commit.language.clone()
-                } else {
+                language: if override_config.commit.language == default_language() {
                     base.commit.language.clone()
+                } else {
+                    override_config.commit.language.clone()
                 },
                 body: override_config.commit.body,
                 max_subject_length: override_config.commit.max_subject_length,
@@ -382,7 +413,9 @@ fn global_config_path() -> Option<PathBuf> {
 }
 
 fn local_config_path() -> Option<PathBuf> {
-    std::env::current_dir().ok().map(|p| p.join(CONFIG_FILE_NAME))
+    std::env::current_dir()
+        .ok()
+        .map(|p| p.join(CONFIG_FILE_NAME))
 }
 
 fn mask_api_key(key: &str) -> String {
@@ -399,7 +432,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_config_has_expected_values() {
+    fn default_config_should_have_expected_values() {
         let config = Config::default();
         assert!(config.provider.model.is_empty());
         assert_eq!(config.provider.api_url, "https://openrouter.ai/api/v1");
@@ -412,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn get_api_key_returns_none_when_empty() {
+    fn get_api_key_should_return_none_when_empty() {
         let config = Config {
             provider: ProviderConfig {
                 api_key: Some(String::new()),
@@ -424,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    fn get_api_key_returns_some_when_set() {
+    fn get_api_key_should_return_some_when_set() {
         let config = Config {
             provider: ProviderConfig {
                 api_key: Some("sk-test-123".to_string()),
@@ -432,11 +465,11 @@ mod tests {
             },
             ..Config::default()
         };
-        assert_eq!(config.get_api_key(), Some("sk-test-123".to_string()));
+        assert_eq!(config.get_api_key(), Some("sk-test-123"));
     }
 
     #[test]
-    fn config_serializes_to_toml() {
+    fn config_should_serialize_to_toml() {
         let config = Config::default();
         let toml_str = toml::to_string(&config).expect("should serialize");
         assert!(toml_str.contains("openrouter.ai"));
@@ -444,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn config_deserializes_from_toml() {
+    fn config_should_deserialize_from_toml() {
         let toml_str = r#"
 [provider]
 model = "openai/gpt-4o"
@@ -467,7 +500,7 @@ auto_commit = true
     }
 
     #[test]
-    fn merge_prefers_override_values() {
+    fn merge_should_prefer_override_values() {
         let base = Config::default();
         let override_config = Config {
             provider: ProviderConfig {
@@ -483,7 +516,7 @@ auto_commit = true
     }
 
     #[test]
-    fn save_and_load_roundtrip() {
+    fn save_and_load_should_roundtrip() {
         let dir = std::env::temp_dir().join("gitsumi_test");
         std::fs::create_dir_all(&dir).ok();
         let path = dir.join("test_config.toml");
@@ -520,17 +553,17 @@ auto_commit = true
     }
 
     #[test]
-    fn mask_api_key_hides_most_characters() {
+    fn mask_api_key_should_hide_most_characters() {
         assert_eq!(mask_api_key("sk-abc-1234-5678"), "****5678");
     }
 
     #[test]
-    fn mask_api_key_short_key() {
+    fn mask_api_key_should_handle_short_keys() {
         assert_eq!(mask_api_key("short"), "*****");
     }
 
     #[test]
-    fn mask_api_key_exactly_eight_chars() {
+    fn mask_api_key_should_handle_eight_char_keys() {
         assert_eq!(mask_api_key("12345678"), "********");
     }
 }

@@ -1,17 +1,15 @@
-use std::pin::Pin;
-
 use colored::Colorize;
-use futures::Stream;
 use futures::StreamExt;
-use terminal_size::{terminal_size, Width};
+use terminal_size::{Width, terminal_size};
 
 use crate::error::ProviderError;
-use crate::providers::StreamChunk;
+use crate::providers::ProviderStream;
 
 const MIN_BOX_WIDTH: usize = 40;
 const DEFAULT_MAX_WIDTH: usize = 80;
 const BOX_PADDING: usize = 6;
 
+/// Prints the gitsumi ASCII banner to stderr.
 pub fn print_banner() {
     eprintln!();
     eprintln!("{}", "  Gitsumi".magenta().bold());
@@ -19,9 +17,11 @@ pub fn print_banner() {
     eprintln!();
 }
 
-pub async fn display_stream(
-    stream: Pin<Box<dyn Stream<Item = Result<StreamChunk, ProviderError>> + Send>>,
-) -> Result<String, ProviderError> {
+/// Displays a streaming LLM response in real-time and returns the full text.
+///
+/// # Errors
+/// Returns [`ProviderError`] if any chunk in the stream fails.
+pub async fn display_stream(stream: ProviderStream) -> Result<String, ProviderError> {
     let mut full_response = String::new();
     let mut stream = stream;
 
@@ -43,10 +43,10 @@ pub async fn display_stream(
     Ok(full_response)
 }
 
+/// Prints a commit message in a bordered box to stderr.
 pub fn print_commit_message(message: &str) {
     let max_width = terminal_size()
-        .map(|(Width(w), _)| w as usize)
-        .unwrap_or(DEFAULT_MAX_WIDTH)
+        .map_or(DEFAULT_MAX_WIDTH, |(Width(w), _)| w as usize)
         .saturating_sub(BOX_PADDING)
         .max(MIN_BOX_WIDTH);
 
@@ -58,7 +58,7 @@ pub fn print_commit_message(message: &str) {
             } else {
                 textwrap::wrap(line, max_width)
                     .into_iter()
-                    .map(|cow| cow.into_owned())
+                    .map(std::borrow::Cow::into_owned)
                     .collect()
             }
         })
@@ -76,11 +76,7 @@ pub fn print_commit_message(message: &str) {
     eprintln!("  ┌{border}┐");
 
     for line in &wrapped {
-        eprintln!(
-            "  │ {:<width$} │",
-            line,
-            width = content_width
-        );
+        eprintln!("  │ {line:<content_width$} │");
     }
 
     eprintln!("  └{border}┘");

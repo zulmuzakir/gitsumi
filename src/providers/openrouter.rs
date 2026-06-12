@@ -1,13 +1,11 @@
-use std::pin::Pin;
-
-use futures::Stream;
 use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use super::{GenerateRequest, Provider, StreamChunk};
+use super::{GenerateRequest, Provider, ProviderStream, StreamChunk};
 use crate::error::ProviderError;
 
+/// OpenRouter-compatible LLM API provider.
 #[derive(Debug)]
 pub struct OpenRouterProvider {
     client: Client,
@@ -63,6 +61,8 @@ struct Delta {
 }
 
 impl OpenRouterProvider {
+    /// Creates a new provider instance.
+    #[must_use]
     pub fn new(api_key: &str, api_url: &str) -> Self {
         Self {
             client: Client::new(),
@@ -71,13 +71,19 @@ impl OpenRouterProvider {
         }
     }
 
-    fn build_chat_request(&self, request: &GenerateRequest, stream: bool) -> ChatRequest {
+    fn build_chat_request(request: &GenerateRequest, stream: bool) -> ChatRequest {
         ChatRequest {
             model: request.model.clone(),
-            messages: vec![Message {
-                role: "user".to_string(),
-                content: request.prompt.clone(),
-            }],
+            messages: vec![
+                Message {
+                    role: "system".to_string(),
+                    content: request.system_prompt.clone(),
+                },
+                Message {
+                    role: "user".to_string(),
+                    content: request.user_prompt.clone(),
+                },
+            ],
             max_tokens: Some(request.max_tokens),
             temperature: request.temperature,
             stream,
@@ -106,9 +112,7 @@ impl OpenRouterProvider {
             return Err(ProviderError::RateLimited);
         }
         if status.as_u16() == 404 {
-            return Err(ProviderError::ModelNotFound(
-                chat_request.model.clone(),
-            ));
+            return Err(ProviderError::ModelNotFound(chat_request.model.clone()));
         }
         if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
@@ -123,7 +127,7 @@ impl OpenRouterProvider {
 
 impl Provider for OpenRouterProvider {
     async fn generate(&self, request: &GenerateRequest) -> Result<String, ProviderError> {
-        let chat_request = self.build_chat_request(request, false);
+        let chat_request = Self::build_chat_request(request, false);
         let response = self.send_request(&chat_request).await?;
 
         let chat_response: ChatResponse = response
@@ -141,8 +145,8 @@ impl Provider for OpenRouterProvider {
     async fn generate_stream(
         &self,
         request: &GenerateRequest,
-    ) -> Result<Pin<Box<dyn Stream<Item = Result<StreamChunk, ProviderError>> + Send>>, ProviderError> {
-        let chat_request = self.build_chat_request(request, true);
+    ) -> Result<ProviderStream, ProviderError> {
+        let chat_request = Self::build_chat_request(request, true);
         let response = self.send_request(&chat_request).await?;
 
         let stream = response.bytes_stream().map(|chunk_result| {
@@ -195,7 +199,7 @@ impl Provider for OpenRouterProvider {
         Ok(Box::pin(flattened))
     }
 
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "openrouter"
     }
 }

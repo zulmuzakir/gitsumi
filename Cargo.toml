@@ -26,3 +26,8 @@ terminal_size = "0.4"
 textwrap = "0.16"
 tokio = { version = "1.52.3", features = ["full"] }
 toml = "1.1.2"
+
+[lints.clippy]
+all = { level = "deny", priority = 10 }
+redundant_clone = { level = "deny", priority = 9 }
+pedantic = { level = "warn", priority = 3 }

@@ -1,5 +1,7 @@
 use crate::config::{CommitFormat, Config};
 
+/// Builds the system prompt for commit message generation.
+#[must_use]
 pub fn build_system_prompt(config: &Config) -> String {
     let format_instruction = match config.commit.format {
         CommitFormat::Conventional => {
@@ -40,6 +42,8 @@ pub fn build_system_prompt(config: &Config) -> String {
     )
 }
 
+/// Builds the user prompt containing the diff and optional context.
+#[must_use]
 pub fn build_user_prompt(diff: &str, context: Option<&str>) -> String {
     let mut prompt = String::from("Generate a commit message for these changes:\n\n");
 
@@ -55,6 +59,8 @@ pub fn build_user_prompt(diff: &str, context: Option<&str>) -> String {
     prompt
 }
 
+/// Builds both system and user prompts.
+#[must_use]
 pub fn build_messages(diff: &str, context: Option<&str>, config: &Config) -> (String, String) {
     let system = build_system_prompt(config);
     let user = build_user_prompt(diff, context);
@@ -70,14 +76,14 @@ mod tests {
     }
 
     #[test]
-    fn system_prompt_contains_conventional_format_by_default() {
+    fn system_prompt_should_contain_conventional_format_by_default() {
         let config = test_config();
         let prompt = build_system_prompt(&config);
         assert!(prompt.contains("conventional commits"));
     }
 
     #[test]
-    fn system_prompt_contains_simple_format() {
+    fn system_prompt_should_contain_simple_format() {
         let mut config = test_config();
         config.commit.format = CommitFormat::Simple;
         let prompt = build_system_prompt(&config);
@@ -85,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn system_prompt_contains_gitmoji_format() {
+    fn system_prompt_should_contain_gitmoji_format() {
         let mut config = test_config();
         config.commit.format = CommitFormat::Gitmoji;
         let prompt = build_system_prompt(&config);
@@ -93,14 +99,14 @@ mod tests {
     }
 
     #[test]
-    fn system_prompt_includes_body_instruction() {
+    fn system_prompt_should_include_body_instruction() {
         let config = test_config();
         let prompt = build_system_prompt(&config);
         assert!(prompt.contains("detailed body"));
     }
 
     #[test]
-    fn system_prompt_includes_no_body_instruction() {
+    fn system_prompt_should_include_no_body_instruction_when_disabled() {
         let mut config = test_config();
         config.commit.body = false;
         let prompt = build_system_prompt(&config);
@@ -108,21 +114,21 @@ mod tests {
     }
 
     #[test]
-    fn user_prompt_includes_diff() {
+    fn user_prompt_should_include_diff() {
         let prompt = build_user_prompt("added new file", None);
         assert!(prompt.contains("added new file"));
         assert!(prompt.contains("Diff:"));
     }
 
     #[test]
-    fn user_prompt_includes_context() {
+    fn user_prompt_should_include_context() {
         let prompt = build_user_prompt("diff content", Some("this fixes a bug"));
         assert!(prompt.contains("this fixes a bug"));
         assert!(prompt.contains("Additional context"));
     }
 
     #[test]
-    fn build_messages_returns_both_prompts() {
+    fn build_messages_should_return_both_prompts() {
         let config = test_config();
         let (system, user) = build_messages("diff", None, &config);
         assert!(!system.is_empty());

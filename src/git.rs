@@ -2,6 +2,10 @@ use std::process::Command;
 
 use crate::error::GitError;
 
+/// Checks if the current directory is inside a git repository.
+///
+/// # Errors
+/// Returns [`GitError::ExecutionFailed`] if git cannot be executed.
 pub fn is_git_repo() -> Result<bool, GitError> {
     let output = Command::new("git")
         .args(["rev-parse", "--is-inside-work-tree"])
@@ -11,6 +15,10 @@ pub fn is_git_repo() -> Result<bool, GitError> {
     Ok(output.status.success())
 }
 
+/// Checks if there are staged changes in the index.
+///
+/// # Errors
+/// Returns [`GitError::ExecutionFailed`] if git cannot be executed.
 pub fn has_staged_changes() -> Result<bool, GitError> {
     let output = Command::new("git")
         .args(["diff", "--cached", "--quiet"])
@@ -20,6 +28,12 @@ pub fn has_staged_changes() -> Result<bool, GitError> {
     Ok(!output.status.success())
 }
 
+/// Returns the staged diff with file stats.
+///
+/// # Errors
+/// Returns [`GitError::NotGitRepo`] if outside a repo, [`GitError::NoStagedChanges`]
+/// if nothing is staged, [`GitError::EmptyDiff`] if the diff is blank,
+/// or [`GitError::ExecutionFailed`] if git cannot be executed.
 pub fn get_staged_diff() -> Result<String, GitError> {
     if !is_git_repo()? {
         return Err(GitError::NotGitRepo);
@@ -49,27 +63,11 @@ pub fn get_staged_diff() -> Result<String, GitError> {
 
     Ok(format!("{stat_output}\n{diff}"))
 }
-
-#[allow(dead_code)]
-pub fn get_unstaged_diff() -> Result<String, GitError> {
-    if !is_git_repo()? {
-        return Err(GitError::NotGitRepo);
-    }
-
-    let output = Command::new("git")
-        .args(["diff", "--no-color"])
-        .output()
-        .map_err(|e| GitError::ExecutionFailed(e.to_string()))?;
-
-    let diff = String::from_utf8_lossy(&output.stdout);
-
-    if diff.trim().is_empty() {
-        return Err(GitError::EmptyDiff);
-    }
-
-    Ok(diff.to_string())
-}
-
+/// Returns the full diff against HEAD with file stats.
+///
+/// # Errors
+/// Returns [`GitError::NotGitRepo`] if outside a repo, [`GitError::EmptyDiff`]
+/// if the diff is blank, or [`GitError::ExecutionFailed`] if git cannot be executed.
 pub fn get_all_diff() -> Result<String, GitError> {
     if !is_git_repo()? {
         return Err(GitError::NotGitRepo);
@@ -96,6 +94,10 @@ pub fn get_all_diff() -> Result<String, GitError> {
     Ok(format!("{stat_output}\n{diff}"))
 }
 
+/// Stages all changes via `git add -A`.
+///
+/// # Errors
+/// Returns [`GitError::ExecutionFailed`] if git fails.
 pub fn stage_all() -> Result<(), GitError> {
     let output = Command::new("git")
         .args(["add", "-A"])
@@ -130,6 +132,8 @@ const MAX_DIFF_SIZE: usize = 100_000;
 const LARGE_DIFF_THRESHOLD: usize = 10_000;
 const MAX_FILE_DIFF_SIZE: usize = 10_000;
 
+/// Filters out lockfiles and minified files from a diff.
+#[must_use]
 pub fn filter_diff(diff: &str) -> String {
     let mut result = String::with_capacity(diff.len());
     let mut current_file;
@@ -146,11 +150,9 @@ pub fn filter_diff(diff: &str) -> String {
             current_chunk.push('\n');
             current_file = extract_filename(line);
             in_ignored_file = is_ignored_file(&current_file);
-        } else if !in_ignored_file {
-            if current_chunk.len() < MAX_FILE_DIFF_SIZE {
-                current_chunk.push_str(line);
-                current_chunk.push('\n');
-            }
+        } else if !in_ignored_file && current_chunk.len() < MAX_FILE_DIFF_SIZE {
+            current_chunk.push_str(line);
+            current_chunk.push('\n');
         }
     }
 
@@ -161,6 +163,8 @@ pub fn filter_diff(diff: &str) -> String {
     result
 }
 
+/// Truncates large diffs to a manageable size.
+#[must_use]
 pub fn truncate_diff(diff: &str) -> String {
     let byte_size = diff.len();
 
@@ -192,14 +196,15 @@ pub fn truncate_diff(diff: &str) -> String {
 fn extract_filename(diff_line: &str) -> String {
     let parts: Vec<&str> = diff_line.split_whitespace().collect();
     parts
-        .iter()
-        .nth(3)
+        .get(3)
         .map(|s| s.trim_start_matches("b/").to_string())
         .unwrap_or_default()
 }
 
 fn is_ignored_file(filename: &str) -> bool {
-    IGNORED_PATTERNS.iter().any(|pattern| filename.contains(pattern))
+    IGNORED_PATTERNS
+        .iter()
+        .any(|pattern| filename.contains(pattern))
 }
 
 #[cfg(test)]
@@ -207,13 +212,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extract_filename_parses_diff_header() {
+    fn extract_filename_should_parse_diff_header() {
         let line = "diff --git a/src/main.rs b/src/main.rs";
         assert_eq!(extract_filename(line), "src/main.rs");
     }
 
     #[test]
-    fn is_ignored_file_detects_lockfiles() {
+    fn is_ignored_file_should_detect_lockfiles() {
         assert!(is_ignored_file("package-lock.json"));
         assert!(is_ignored_file("yarn.lock"));
         assert!(is_ignored_file("Cargo.lock"));
@@ -222,20 +227,20 @@ mod tests {
     }
 
     #[test]
-    fn is_ignored_file_detects_minified() {
+    fn is_ignored_file_should_detect_minified_files() {
         assert!(is_ignored_file("app.min.js"));
         assert!(is_ignored_file("styles.min.css"));
     }
 
     #[test]
-    fn is_ignored_file_allows_normal_files() {
+    fn is_ignored_file_should_allow_normal_files() {
         assert!(!is_ignored_file("src/main.rs"));
         assert!(!is_ignored_file("lib/index.ts"));
         assert!(!is_ignored_file("README.md"));
     }
 
     #[test]
-    fn filter_diff_removes_lockfile_changes() {
+    fn filter_diff_should_remove_lockfile_changes() {
         let diff = "\
 diff --git a/src/main.rs b/src/main.rs
 --- a/src/main.rs
@@ -255,7 +260,7 @@ diff --git a/package-lock.json b/package-lock.json
     }
 
     #[test]
-    fn truncate_diff_keeps_small_diffs_intact() {
+    fn truncate_diff_should_keep_small_diffs_intact() {
         let small_diff = "a small diff under 10KB";
         assert_eq!(truncate_diff(small_diff), small_diff);
     }

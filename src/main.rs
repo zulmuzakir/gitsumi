@@ -1,25 +1,19 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-mod cli;
-mod commit;
-mod config;
-mod error;
-mod git;
-mod prompt;
-mod providers;
-mod streaming;
-
 use clap::Parser;
 use colored::Colorize;
 
-use crate::cli::{Cli, Commands, ConfigAction};
-use crate::commit::{commit_parsed, edit_in_editor, execute_commit, format_commit_message, interactive_review, parse_commit_message, ReviewAction};
-use crate::config::Config;
-use crate::git::{filter_diff, get_all_diff, get_staged_diff, stage_all, truncate_diff};
-use crate::prompt::build_messages;
-use crate::error::ProviderError;
-use crate::providers::{create_provider, GenerateRequest, Provider};
-use crate::streaming::{display_stream, print_banner, print_commit_message};
+use gitsumi::cli::{Cli, Commands, ConfigAction};
+use gitsumi::commit::{
+    ReviewAction, commit_parsed, edit_in_editor, execute_commit, format_commit_message,
+    interactive_review, parse_commit_message,
+};
+use gitsumi::config::Config;
+use gitsumi::error::ProviderError;
+use gitsumi::git::{filter_diff, get_all_diff, get_staged_diff, stage_all, truncate_diff};
+use gitsumi::prompt::build_messages;
+use gitsumi::providers::{GenerateRequest, Provider, create_provider};
+use gitsumi::streaming::{display_stream, print_banner, print_commit_message};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -30,7 +24,7 @@ async fn main() -> anyhow::Result<()> {
     let result = match cli.command {
         Some(Commands::Config { action }) => {
             let config = Config::load().unwrap_or_default();
-            handle_config(action, &config)
+            handle_config(action.as_ref(), &config)
         }
         None => {
             let config = Config::load()?;
@@ -52,10 +46,16 @@ fn eprint_error(err: &anyhow::Error) {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
     } else if msg.contains("API key not found") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
-        eprintln!("       Run {} to set up your API key.", "gitsumi config setup".cyan());
+        eprintln!(
+            "       Run {} to set up your API key.",
+            "gitsumi config setup".cyan()
+        );
     } else if msg.contains("No model configured") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
-        eprintln!("       Run {} to set your model.", "gitsumi config setup".cyan());
+        eprintln!(
+            "       Run {} to set your model.",
+            "gitsumi config setup".cyan()
+        );
     } else if msg.contains("Not a git repository") {
         eprintln!("{} {}", "error:".red().bold(), msg.yellow());
     } else if msg.contains("Rate limited") {
@@ -66,7 +66,7 @@ fn eprint_error(err: &anyhow::Error) {
     }
 }
 
-fn handle_config(action: Option<ConfigAction>, config: &Config) -> anyhow::Result<()> {
+fn handle_config(action: Option<&ConfigAction>, config: &Config) -> anyhow::Result<()> {
     match action {
         Some(ConfigAction::Setup) => {
             Config::run_setup_wizard()?;
@@ -95,24 +95,26 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
     let filtered = filter_diff(&raw_diff);
     let diff = truncate_diff(&filtered);
 
-    let api_key = config
-        .get_api_key()
-        .ok_or(ProviderError::MissingApiKey)?;
+    let api_key = config.get_api_key().ok_or(ProviderError::MissingApiKey)?;
 
     let model = cli.model.as_deref().unwrap_or(&config.provider.model);
     if model.is_empty() {
         return Err(ProviderError::MissingModel.into());
     }
-    let provider = create_provider(&api_key, &config.provider.api_url);
-    eprintln!("  {} {} via {}", "Model:".dimmed(), model.cyan(), provider.name().dimmed());
+    let provider = create_provider(api_key, &config.provider.api_url);
+    eprintln!(
+        "  {} {} via {}",
+        "Model:".dimmed(),
+        model.cyan(),
+        provider.name().dimmed()
+    );
     eprintln!();
 
     let (system_prompt, user_prompt) = build_messages(&diff, cli.context.as_deref(), config);
 
-    let full_prompt = format!("{system_prompt}\n\n{user_prompt}");
-
     let request = GenerateRequest {
-        prompt: full_prompt,
+        system_prompt,
+        user_prompt,
         model: model.to_string(),
         max_tokens: 1024,
         temperature: 0.7,
@@ -178,7 +180,6 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
                 let parsed = parse_commit_message(&raw_response);
                 let message = format_commit_message(&parsed);
                 print_commit_message(&message);
-                continue;
             }
             ReviewAction::Abort => {
                 eprintln!("{}", "  Aborted.".yellow());

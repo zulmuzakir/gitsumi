@@ -1,10 +1,13 @@
 use clap::{Parser, Subcommand};
 
+/// Command-line interface definition for gitsumi.
 #[derive(Parser)]
 #[command(name = "gitsumi")]
 #[command(bin_name = "gitsumi")]
 #[command(version, about = "AI-powered git commit message generator")]
+#[expect(clippy::struct_excessive_bools)]
 pub struct Cli {
+    /// Subcommand to run (e.g. `config`).
     #[command(subcommand)]
     pub command: Option<Commands>,
 
@@ -41,15 +44,18 @@ pub struct Cli {
     pub no_stream: bool,
 }
 
+/// Top-level subcommands for gitsumi.
 #[derive(Subcommand)]
 pub enum Commands {
     /// Interactive config setup
     Config {
+        /// Config subcommand action.
         #[command(subcommand)]
         action: Option<ConfigAction>,
     },
 }
 
+/// Configuration subcommands.
 #[derive(Subcommand)]
 pub enum ConfigAction {
     /// Display current configuration

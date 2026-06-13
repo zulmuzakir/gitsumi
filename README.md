@@ -2,7 +2,7 @@
 
 AI-powered git commit message generator written in Rust.
 
-Generates conventional commit messages from your staged changes using AI, with real-time streaming, interactive review, and OpenRouter support (accessing 100+ models).
+Generates conventional commit messages from your staged changes using AI, with real-time streaming, interactive review, and multi-provider support (OpenAI-compatible and Anthropic APIs).
 
 **gitsumi** (git + 墨/sumi = "ink") — the ink that writes your git commits.
 
@@ -12,7 +12,7 @@ Generates conventional commit messages from your staged changes using AI, with r
 - Non-streaming mode - instant response with `--no-stream`
 - Interactive review - accept, edit, regenerate, or abort
 - Smart diff filtering - ignores lockfiles, minified files, and generated code
-- OpenRouter gateway - use Claude, GPT-4, Gemini, Llama, DeepSeek, and more
+- Multi-provider support - OpenAI-compatible (OpenAI, OpenRouter, Ollama, etc.) and Anthropic APIs
 - Layered config - defaults, global config, local config, env vars, CLI flags
 - Conventional commits, simple, or gitmoji formats
 - Configurable language for commit messages
@@ -68,9 +68,10 @@ Config is loaded in this order (later overrides earlier):
 
 ```toml
 [provider]
-model = ""                       # required - set via gitsumi config setup
-api_key = ""                     # or use GITSUMI_API_KEY env var
-api_url = "https://openrouter.ai/api/v1"
+provider_type = "openai-compatible"  # openai-compatible | anthropic
+model = ""                           # required - set via gitsumi config setup
+api_key = ""                         # or use GITSUMI_API_KEY env var
+api_url = ""                         # auto-set based on provider_type if empty
 
 [commit]
 format = "conventional"          # conventional | simple | gitmoji
@@ -87,6 +88,7 @@ generate_count = 1
 
 | Variable | Maps To |
 |---|---|
+| `GITSUMI_PROVIDER_TYPE` | `provider.provider_type` |
 | `GITSUMI_API_KEY` | `provider.api_key` |
 | `GITSUMI_MODEL` | `provider.model` |
 | `GITSUMI_API_URL` | `provider.api_url` |
@@ -97,7 +99,9 @@ generate_count = 1
 
 Run `gitsumi config setup` for an interactive wizard that guides you through:
 
-- Model name (free text - type any OpenRouter model ID)
+- Provider type (OpenAI-compatible or Anthropic)
+- Model name (filtered suggestions per provider type, or enter manually)
+- API URL (defaults based on provider type)
 - API key input (masked)
 - Commit format preference
 - Language and body settings
@@ -106,20 +110,30 @@ Re-running the wizard detects your existing config and pre-fills current values.
 
 ## Supported Models
 
-Gitsumi uses [OpenRouter](https://openrouter.ai/) as its AI gateway. One API key gives you access to 100+ models including:
+Gitsumi supports two provider types:
+
+### OpenAI-compatible
+
+Works with [OpenAI](https://openai.com/), [OpenRouter](https://openrouter.ai/), [Ollama](https://ollama.ai/), LiteLLM, and any OpenAI-compatible API server. Default API URL: `https://api.openai.com/v1`.
 
 | Model | ID |
 |---|---|
-| Claude Sonnet 4 | `anthropic/claude-sonnet-4` |
-| Claude 3.5 Haiku | `anthropic/claude-3.5-haiku` |
-| GPT-4o | `openai/gpt-4o` |
-| GPT-4o Mini | `openai/gpt-4o-mini` |
-| Gemini 2.5 Flash | `google/gemini-2.5-flash` |
-| Gemini 2.5 Pro | `google/gemini-2.5-pro` |
-| Llama 4 Maverick | `meta-llama/llama-4-maverick` |
+| GPT-4o | `gpt-4o` |
+| GPT-4.1 | `gpt-4.1` |
+| GPT-4.1 Mini | `gpt-4.1-mini` |
 | DeepSeek Chat v3 | `deepseek/deepseek-chat-v3` |
 
-Get an API key at [openrouter.ai/keys](https://openrouter.ai/keys).
+For OpenRouter, set `api_url` to `https://openrouter.ai/api/v1` and use provider-prefixed model IDs (e.g. `openai/gpt-4o`, `anthropic/claude-sonnet-4`).
+
+### Anthropic
+
+Uses the native [Anthropic Messages API](https://docs.anthropic.com/). Default API URL: `https://api.anthropic.com`.
+
+| Model | ID |
+|---|---|
+| Claude Sonnet 4 | `claude-sonnet-4-20250514` |
+| Claude Haiku 4 | `claude-haiku-4-20250514` |
+| Claude 3.5 Sonnet | `claude-3.5-sonnet-20241022` |
 
 ## Commit Formats
 
@@ -168,6 +182,7 @@ After generating a commit message, you can:
 ```
 src/
 ├── main.rs              # Entry point, CLI dispatch
+├── lib.rs               # Library crate root (module re-exports)
 ├── cli.rs               # Clap CLI definitions
 ├── config.rs            # Layered config + setup wizard
 ├── error.rs             # Error types (thiserror hierarchy)
@@ -177,7 +192,8 @@ src/
 ├── streaming.rs         # SSE streaming display
 └── providers/
     ├── mod.rs           # Provider trait + factory
-    └── openrouter.rs    # OpenRouter (OpenAI-compatible API)
+    ├── openai_compatible.rs  # OpenAI-compatible API
+    └── anthropic.rs     # Anthropic Messages API
 ```
 
 ## Development
@@ -186,7 +202,7 @@ src/
 # Build
 cargo build
 
-# Run tests (30 tests)
+# Run tests (34 tests)
 cargo test
 
 # Check formatting

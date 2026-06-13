@@ -216,12 +216,49 @@ impl Config {
             eprintln!();
         }
 
+        let provider_labels = [
+            "OpenAI-compatible (OpenAI, OpenRouter, Ollama, etc.)",
+            "Anthropic",
+        ];
+        let current_provider_index = match existing.provider.provider_type {
+            ProviderType::OpenAiCompatible => 0,
+            ProviderType::Anthropic => 1,
+        };
+
+        let provider_index = Select::new()
+            .with_prompt("  Provider type")
+            .items(provider_labels)
+            .default(current_provider_index)
+            .interact()
+            .map_err(|e| ConfigError::InputError(e.to_string()))?;
+
+        let provider_type = match provider_index {
+            1 => ProviderType::Anthropic,
+            _ => ProviderType::OpenAiCompatible,
+        };
+
+        let models = match provider_type {
+            ProviderType::OpenAiCompatible => vec![
+                "gpt-4o",
+                "gpt-4.1",
+                "gpt-4.1-mini",
+                "openai/o3",
+                "deepseek/deepseek-chat-v3",
+                "Other (enter manually)",
+            ],
+            ProviderType::Anthropic => vec![
+                "claude-sonnet-4-20250514",
+                "claude-haiku-4-20250514",
+                "claude-3.5-sonnet-20241022",
+                "Other (enter manually)",
+            ],
+        };
+
+        eprintln!();
         eprintln!("  Popular models:");
-        eprintln!("    anthropic/claude-sonnet-4");
-        eprintln!("    openai/gpt-4o");
-        eprintln!("    google/gemini-2.5-flash");
-        eprintln!("    deepseek/deepseek-chat-v3");
-        eprintln!("    meta-llama/llama-4-maverick");
+        for m in &models {
+            eprintln!("    {m}");
+        }
         eprintln!();
 
         let model_default = if existing.provider.model.is_empty() {
@@ -243,11 +280,25 @@ impl Config {
             }));
         }
 
+        let default_url = provider_type.default_api_url();
+        let api_url_default = if existing.provider.api_url.is_empty() {
+            default_url
+        } else {
+            existing.provider.api_url.clone()
+        };
+
+        let api_url: String = Input::new()
+            .with_prompt("  API URL")
+            .default(api_url_default)
+            .interact_text()
+            .map_err(|e| ConfigError::InputError(e.to_string()))?;
+
+        let provider_label = provider_type.display_label();
         let api_key = match existing.get_api_key() {
             Some(key) => {
                 let masked = mask_api_key(key);
                 let input: String = Input::new()
-                    .with_prompt(format!("  OpenRouter API key [{masked}]"))
+                    .with_prompt(format!("  {provider_label} API key [{masked}]"))
                     .default(String::new())
                     .interact_text()
                     .map_err(|e| ConfigError::InputError(e.to_string()))?;
@@ -258,7 +309,7 @@ impl Config {
                 }
             }
             None => Password::new()
-                .with_prompt("  OpenRouter API key")
+                .with_prompt(format!("  {provider_label} API key"))
                 .interact()
                 .map_err(|e| ConfigError::InputError(e.to_string()))?,
         };
@@ -300,10 +351,10 @@ impl Config {
 
         let config = Config {
             provider: ProviderConfig {
-                provider_type: ProviderType::default(),
+                provider_type,
                 model,
                 api_key: Some(api_key),
-                api_url: String::new(),
+                api_url,
             },
             commit: CommitConfig {
                 format,

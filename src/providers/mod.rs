@@ -60,11 +60,9 @@ pub fn create_provider(
     api_url: &str,
 ) -> Box<dyn Provider> {
     match provider_type {
-        ProviderType::OpenAiCompatible => {
-            Box::new(openai_compatible::OpenAICompatibleProvider::new(api_key, api_url))
-        }
-        ProviderType::Anthropic => {
-            Box::new(anthropic::AnthropicProvider::new(api_key, api_url))
-        }
+        ProviderType::OpenAiCompatible => Box::new(
+            openai_compatible::OpenAICompatibleProvider::new(api_key, api_url),
+        ),
+        ProviderType::Anthropic => Box::new(anthropic::AnthropicProvider::new(api_key, api_url)),
     }
 }

@@ -31,10 +31,6 @@ pub struct Cli {
     #[arg(short, long)]
     pub context: Option<String>,
 
-    /// Number of message variations to generate
-    #[arg(short, long, default_value_t = 1)]
-    pub generate: u8,
-
     /// Override model for this run
     #[arg(short, long)]
     pub model: Option<String>,

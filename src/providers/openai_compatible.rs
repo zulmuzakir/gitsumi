@@ -67,8 +67,12 @@ impl OpenAICompatibleProvider {
     /// Creates a new provider instance.
     #[must_use]
     pub fn new(api_key: &str, api_url: &str) -> Self {
+        let client = Client::builder()
+            .timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
         Self {
-            client: Client::new(),
+            client,
             api_key: api_key.to_string(),
             api_url: api_url.trim_end_matches('/').to_string(),
         }
@@ -207,8 +211,7 @@ impl Provider for OpenAICompatibleProvider {
                 chunks
             });
 
-            let flattened: ProviderStream =
-                Box::pin(stream.flat_map(futures::stream::iter));
+            let flattened: ProviderStream = Box::pin(stream.flat_map(futures::stream::iter));
 
             Ok(flattened)
         })

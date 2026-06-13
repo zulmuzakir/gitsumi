@@ -27,6 +27,11 @@ textwrap = "0.16"
 tokio = { version = "1.52.3", features = ["full"] }
 toml = "1.1.2"
 
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
 [lints.clippy]
 all = { level = "deny", priority = 10 }
 redundant_clone = { level = "deny", priority = 9 }

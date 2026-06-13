@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::{GenerateRequest, Provider, ProviderStream, StreamChunk};
 use crate::error::ProviderError;
 
-/// OpenAI-compatible LLM API provider (OpenAI, OpenRouter, Ollama, LiteLLM, etc.).
+/// OpenAI-compatible LLM API provider (`OpenAI`, `OpenRouter`, `Ollama`, `LiteLLM`, etc.).
 #[derive(Debug, Clone)]
 pub struct OpenAICompatibleProvider {
     client: Client,

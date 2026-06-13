@@ -168,14 +168,13 @@ impl Provider for AnthropicProvider {
                         continue;
                     }
 
-                    if line.starts_with("data: ") {
-                        let data = &line[6..];
+                    if let Some(data) = line.strip_prefix("data: ") {
                         if data == "\"message_stop\"" || data.is_empty() {
                             continue;
                         }
 
-                        match serde_json::from_str::<StreamEvent>(data) {
-                            Ok(event) => match event.event_type.as_str() {
+                        if let Ok(event) = serde_json::from_str::<StreamEvent>(data) {
+                            match event.event_type.as_str() {
                                 "content_block_delta" => {
                                     if let Some(delta) = event.delta {
                                         let content = delta.text.unwrap_or_default();
@@ -198,8 +197,7 @@ impl Provider for AnthropicProvider {
                                     }
                                 }
                                 _ => {}
-                            },
-                            Err(_) => {}
+                            }
                         }
                     }
                 }

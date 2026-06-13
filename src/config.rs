@@ -401,9 +401,9 @@ impl Config {
         let provider_type = if override_config.provider.provider_type == ProviderType::default()
             && base.provider.provider_type != ProviderType::default()
         {
-            base.provider.provider_type.clone()
+            base.provider.provider_type
         } else {
-            override_config.provider.provider_type.clone()
+            override_config.provider.provider_type
         };
 
         Config {
@@ -447,7 +447,7 @@ impl Config {
             self.provider.provider_type = match val.to_lowercase().as_str() {
                 "openai-compatible" | "openai_compatible" => ProviderType::OpenAiCompatible,
                 "anthropic" => ProviderType::Anthropic,
-                _ => self.provider.provider_type.clone(),
+                _ => self.provider.provider_type,
             };
         }
         if let Ok(val) = std::env::var(ENV_API_KEY) {

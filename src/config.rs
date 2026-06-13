@@ -123,7 +123,7 @@ impl Default for CommitFormat {
 }
 
 /// Supported LLM provider types.
-#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderType {
     /// OpenAI-compatible API (`OpenAI`, `OpenRouter`, `Ollama`, `LiteLLM`, etc.).
     #[serde(rename = "openai-compatible")]

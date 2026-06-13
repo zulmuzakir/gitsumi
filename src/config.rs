@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, ConfigError};
 
 const CONFIG_FILE_NAME: &str = ".gitsumi.toml";
+const ENV_PROVIDER_TYPE: &str = "GITSUMI_PROVIDER_TYPE";
 const ENV_API_KEY: &str = "GITSUMI_API_KEY";
 const ENV_MODEL: &str = "GITSUMI_MODEL";
 const ENV_API_URL: &str = "GITSUMI_API_URL";
@@ -30,14 +31,17 @@ pub struct Config {
 /// LLM provider settings (API key, model, URL).
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct ProviderConfig {
-    /// Model identifier (e.g. `openai/gpt-4o`).
+    /// Provider type (openai-compatible or anthropic).
+    #[serde(default)]
+    pub provider_type: ProviderType,
+    /// Model identifier (e.g. `gpt-4o`, `claude-sonnet-4-20250514`).
     #[serde(default = "default_model")]
     pub model: String,
     /// API key for the provider.
     #[serde(default)]
     pub api_key: Option<String>,
     /// Base URL for the provider API.
-    #[serde(default = "default_api_url")]
+    #[serde(default)]
     pub api_url: String,
 }
 
@@ -84,9 +88,10 @@ pub enum CommitFormat {
 impl Default for ProviderConfig {
     fn default() -> Self {
         Self {
+            provider_type: ProviderType::default(),
             model: default_model(),
             api_key: None,
-            api_url: default_api_url(),
+            api_url: String::new(),
         }
     }
 }
@@ -117,12 +122,45 @@ impl Default for CommitFormat {
     }
 }
 
-fn default_model() -> String {
-    String::new()
+/// Supported LLM provider types.
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderType {
+    /// OpenAI-compatible API (`OpenAI`, `OpenRouter`, `Ollama`, `LiteLLM`, etc.).
+    #[serde(rename = "openai-compatible")]
+    OpenAiCompatible,
+    /// Anthropic Messages API.
+    #[serde(rename = "anthropic")]
+    Anthropic,
 }
 
-fn default_api_url() -> String {
-    "https://openrouter.ai/api/v1".to_string()
+impl Default for ProviderType {
+    fn default() -> Self {
+        Self::OpenAiCompatible
+    }
+}
+
+impl ProviderType {
+    /// Returns the default API URL for this provider type.
+    #[must_use]
+    pub fn default_api_url(&self) -> String {
+        match self {
+            ProviderType::OpenAiCompatible => "https://api.openai.com/v1".to_string(),
+            ProviderType::Anthropic => "https://api.anthropic.com".to_string(),
+        }
+    }
+
+    /// Returns the display label for this provider type.
+    #[must_use]
+    pub fn display_label(&self) -> &str {
+        match self {
+            ProviderType::OpenAiCompatible => "OpenAI-compatible",
+            ProviderType::Anthropic => "Anthropic",
+        }
+    }
+}
+
+fn default_model() -> String {
+    String::new()
 }
 
 fn default_format() -> CommitFormat {
@@ -178,12 +216,49 @@ impl Config {
             eprintln!();
         }
 
+        let provider_labels = [
+            "OpenAI-compatible (OpenAI, OpenRouter, Ollama, etc.)",
+            "Anthropic",
+        ];
+        let current_provider_index = match existing.provider.provider_type {
+            ProviderType::OpenAiCompatible => 0,
+            ProviderType::Anthropic => 1,
+        };
+
+        let provider_index = Select::new()
+            .with_prompt("  Provider type")
+            .items(provider_labels)
+            .default(current_provider_index)
+            .interact()
+            .map_err(|e| ConfigError::InputError(e.to_string()))?;
+
+        let provider_type = match provider_index {
+            1 => ProviderType::Anthropic,
+            _ => ProviderType::OpenAiCompatible,
+        };
+
+        let models = match provider_type {
+            ProviderType::OpenAiCompatible => vec![
+                "gpt-4o",
+                "gpt-4.1",
+                "gpt-4.1-mini",
+                "openai/o3",
+                "deepseek/deepseek-chat-v3",
+                "Other (enter manually)",
+            ],
+            ProviderType::Anthropic => vec![
+                "claude-sonnet-4-20250514",
+                "claude-haiku-4-20250514",
+                "claude-3.5-sonnet-20241022",
+                "Other (enter manually)",
+            ],
+        };
+
+        eprintln!();
         eprintln!("  Popular models:");
-        eprintln!("    anthropic/claude-sonnet-4");
-        eprintln!("    openai/gpt-4o");
-        eprintln!("    google/gemini-2.5-flash");
-        eprintln!("    deepseek/deepseek-chat-v3");
-        eprintln!("    meta-llama/llama-4-maverick");
+        for m in &models {
+            eprintln!("    {m}");
+        }
         eprintln!();
 
         let model_default = if existing.provider.model.is_empty() {
@@ -205,11 +280,25 @@ impl Config {
             }));
         }
 
+        let default_url = provider_type.default_api_url();
+        let api_url_default = if existing.provider.api_url.is_empty() {
+            default_url
+        } else {
+            existing.provider.api_url.clone()
+        };
+
+        let api_url: String = Input::new()
+            .with_prompt("  API URL")
+            .default(api_url_default)
+            .interact_text()
+            .map_err(|e| ConfigError::InputError(e.to_string()))?;
+
+        let provider_label = provider_type.display_label();
         let api_key = match existing.get_api_key() {
             Some(key) => {
                 let masked = mask_api_key(key);
                 let input: String = Input::new()
-                    .with_prompt(format!("  OpenRouter API key [{masked}]"))
+                    .with_prompt(format!("  {provider_label} API key [{masked}]"))
                     .default(String::new())
                     .interact_text()
                     .map_err(|e| ConfigError::InputError(e.to_string()))?;
@@ -220,7 +309,7 @@ impl Config {
                 }
             }
             None => Password::new()
-                .with_prompt("  OpenRouter API key")
+                .with_prompt(format!("  {provider_label} API key"))
                 .interact()
                 .map_err(|e| ConfigError::InputError(e.to_string()))?,
         };
@@ -262,9 +351,10 @@ impl Config {
 
         let config = Config {
             provider: ProviderConfig {
+                provider_type,
                 model,
                 api_key: Some(api_key),
-                api_url: default_api_url(),
+                api_url,
             },
             commit: CommitConfig {
                 format,
@@ -340,6 +430,16 @@ impl Config {
         self.provider.api_key.as_deref().filter(|k| !k.is_empty())
     }
 
+    /// Returns the effective API URL, falling back to the provider-type default.
+    #[must_use]
+    pub fn effective_api_url(&self) -> String {
+        if self.provider.api_url.is_empty() {
+            self.provider.provider_type.default_api_url()
+        } else {
+            self.provider.api_url.clone()
+        }
+    }
+
     fn merge_from_file(base: &Config, path: &Path) -> Result<Config, AppError> {
         let content = std::fs::read_to_string(path)
             .map_err(|_| ConfigError::FileNotFound(path.to_path_buf()))?;
@@ -349,9 +449,18 @@ impl Config {
     }
 
     fn merge(base: &Config, override_config: &Config) -> Config {
+        let provider_type = if override_config.provider.provider_type == ProviderType::default()
+            && base.provider.provider_type != ProviderType::default()
+        {
+            base.provider.provider_type
+        } else {
+            override_config.provider.provider_type
+        };
+
         Config {
             provider: ProviderConfig {
-                model: if override_config.provider.model == default_model() {
+                provider_type,
+                model: if override_config.provider.model.is_empty() {
                     base.provider.model.clone()
                 } else {
                     override_config.provider.model.clone()
@@ -361,7 +470,7 @@ impl Config {
                     .api_key
                     .clone()
                     .or_else(|| base.provider.api_key.clone()),
-                api_url: if override_config.provider.api_url == default_api_url() {
+                api_url: if override_config.provider.api_url.is_empty() {
                     base.provider.api_url.clone()
                 } else {
                     override_config.provider.api_url.clone()
@@ -385,6 +494,13 @@ impl Config {
     }
 
     fn merge_env_vars(&mut self) {
+        if let Ok(val) = std::env::var(ENV_PROVIDER_TYPE) {
+            self.provider.provider_type = match val.to_lowercase().as_str() {
+                "openai-compatible" | "openai_compatible" => ProviderType::OpenAiCompatible,
+                "anthropic" => ProviderType::Anthropic,
+                _ => self.provider.provider_type,
+            };
+        }
         if let Ok(val) = std::env::var(ENV_API_KEY) {
             self.provider.api_key = Some(val);
         }
@@ -435,7 +551,11 @@ mod tests {
     fn default_config_should_have_expected_values() {
         let config = Config::default();
         assert!(config.provider.model.is_empty());
-        assert_eq!(config.provider.api_url, "https://openrouter.ai/api/v1");
+        assert!(config.provider.api_url.is_empty());
+        assert_eq!(
+            config.provider.provider_type,
+            ProviderType::OpenAiCompatible
+        );
         assert_eq!(config.commit.format, CommitFormat::Conventional);
         assert_eq!(config.commit.language, "en");
         assert!(config.commit.body);
@@ -472,7 +592,7 @@ mod tests {
     fn config_should_serialize_to_toml() {
         let config = Config::default();
         let toml_str = toml::to_string(&config).expect("should serialize");
-        assert!(toml_str.contains("openrouter.ai"));
+        assert!(toml_str.contains("openai-compatible"));
         assert!(toml_str.contains("conventional"));
     }
 
@@ -480,8 +600,9 @@ mod tests {
     fn config_should_deserialize_from_toml() {
         let toml_str = r#"
 [provider]
-model = "openai/gpt-4o"
-api_key = "sk-test"
+provider_type = "anthropic"
+model = "claude-sonnet-4-20250514"
+api_key = "sk-ant-test"
 
 [commit]
 format = "simple"
@@ -492,7 +613,8 @@ body = false
 auto_commit = true
 "#;
         let config: Config = toml::from_str(toml_str).expect("should deserialize");
-        assert_eq!(config.provider.model, "openai/gpt-4o");
+        assert_eq!(config.provider.provider_type, ProviderType::Anthropic);
+        assert_eq!(config.provider.model, "claude-sonnet-4-20250514");
         assert_eq!(config.commit.format, CommitFormat::Simple);
         assert_eq!(config.commit.language, "ja");
         assert!(!config.commit.body);
@@ -504,15 +626,17 @@ auto_commit = true
         let base = Config::default();
         let override_config = Config {
             provider: ProviderConfig {
-                model: "openai/gpt-4o".to_string(),
-                api_key: Some("sk-override".to_string()),
-                api_url: default_api_url(),
+                provider_type: ProviderType::Anthropic,
+                model: "claude-sonnet-4-20250514".to_string(),
+                api_key: Some("sk-ant-override".to_string()),
+                api_url: String::new(),
             },
             ..Config::default()
         };
         let merged = Config::merge(&base, &override_config);
-        assert_eq!(merged.provider.model, "openai/gpt-4o");
-        assert_eq!(merged.provider.api_key, Some("sk-override".to_string()));
+        assert_eq!(merged.provider.provider_type, ProviderType::Anthropic);
+        assert_eq!(merged.provider.model, "claude-sonnet-4-20250514");
+        assert_eq!(merged.provider.api_key, Some("sk-ant-override".to_string()));
     }
 
     #[test]
@@ -523,9 +647,10 @@ auto_commit = true
 
         let original = Config {
             provider: ProviderConfig {
+                provider_type: ProviderType::Anthropic,
                 model: "test-model".to_string(),
                 api_key: Some("sk-test".to_string()),
-                api_url: "https://example.com/api".to_string(),
+                api_url: "https://api.anthropic.com".to_string(),
             },
             commit: CommitConfig {
                 format: CommitFormat::Gitmoji,
@@ -542,6 +667,7 @@ auto_commit = true
         original.save(&path).expect("should save");
         let loaded = Config::merge_from_file(&Config::default(), &path).expect("should load");
 
+        assert_eq!(loaded.provider.provider_type, ProviderType::Anthropic);
         assert_eq!(loaded.provider.model, "test-model");
         assert_eq!(loaded.provider.api_key, Some("sk-test".to_string()));
         assert_eq!(loaded.commit.format, CommitFormat::Gitmoji);
@@ -550,6 +676,51 @@ auto_commit = true
         assert_eq!(loaded.commit.max_subject_length, 50);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn effective_api_url_should_return_default_when_empty() {
+        let config = Config::default();
+        assert_eq!(
+            config.effective_api_url(),
+            "https://api.openai.com/v1"
+        );
+    }
+
+    #[test]
+    fn effective_api_url_should_return_custom_when_set() {
+        let config = Config {
+            provider: ProviderConfig {
+                api_url: "https://openrouter.ai/api/v1".to_string(),
+                ..ProviderConfig::default()
+            },
+            ..Config::default()
+        };
+        assert_eq!(config.effective_api_url(), "https://openrouter.ai/api/v1");
+    }
+
+    #[test]
+    fn effective_api_url_should_return_anthropic_default() {
+        let config = Config {
+            provider: ProviderConfig {
+                provider_type: ProviderType::Anthropic,
+                ..ProviderConfig::default()
+            },
+            ..Config::default()
+        };
+        assert_eq!(config.effective_api_url(), "https://api.anthropic.com");
+    }
+
+    #[test]
+    fn provider_type_default_urls() {
+        assert_eq!(
+            ProviderType::OpenAiCompatible.default_api_url(),
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(
+            ProviderType::Anthropic.default_api_url(),
+            "https://api.anthropic.com"
+        );
     }
 
     #[test]

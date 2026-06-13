@@ -1,7 +1,7 @@
 //! Gitsumi — AI-powered git commit message generator.
 //!
 //! Analyzes your staged git diff and generates conventional commit messages
-//! using LLM providers via OpenRouter-compatible APIs.
+//! using LLM providers (OpenAI-compatible and Anthropic APIs).
 
 #![deny(missing_docs)]
 

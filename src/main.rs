@@ -12,7 +12,7 @@ use gitsumi::config::Config;
 use gitsumi::error::ProviderError;
 use gitsumi::git::{filter_diff, get_all_diff, get_staged_diff, stage_all, truncate_diff};
 use gitsumi::prompt::build_messages;
-use gitsumi::providers::{GenerateRequest, Provider, create_provider};
+use gitsumi::providers::{GenerateRequest, create_provider};
 use gitsumi::streaming::{display_stream, print_banner, print_commit_message};
 
 #[tokio::main]
@@ -101,7 +101,11 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
     if model.is_empty() {
         return Err(ProviderError::MissingModel.into());
     }
-    let provider = create_provider(api_key, &config.provider.api_url);
+    let provider = create_provider(
+        &config.provider.provider_type,
+        api_key,
+        &config.effective_api_url(),
+    );
     eprintln!(
         "  {} {} via {}",
         "Model:".dimmed(),

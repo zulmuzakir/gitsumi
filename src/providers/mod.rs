@@ -1,10 +1,14 @@
-/// OpenRouter provider implementation.
-pub mod openrouter;
+/// Anthropic provider implementation.
+pub mod anthropic;
+/// OpenAI-compatible provider implementation.
+pub mod openai_compatible;
 
+use std::future::Future;
 use std::pin::Pin;
 
 use futures::Stream;
 
+use crate::config::ProviderType;
 use crate::error::ProviderError;
 
 /// Parameters for an LLM generation request.
@@ -38,18 +42,29 @@ pub trait Provider {
     fn generate(
         &self,
         request: &GenerateRequest,
-    ) -> impl std::future::Future<Output = Result<String, ProviderError>> + Send;
+    ) -> Pin<Box<dyn Future<Output = Result<String, ProviderError>> + Send>>;
     /// Returns a streaming response for the given request.
     fn generate_stream(
         &self,
         request: &GenerateRequest,
-    ) -> impl std::future::Future<Output = Result<ProviderStream, ProviderError>> + Send;
+    ) -> Pin<Box<dyn Future<Output = Result<ProviderStream, ProviderError>> + Send>>;
     /// Returns the provider's display name.
     fn name(&self) -> &str;
 }
 
-/// Creates a new `OpenRouter` provider with the given API key and URL.
+/// Creates a new provider based on the configured provider type.
 #[must_use]
-pub fn create_provider(api_key: &str, api_url: &str) -> openrouter::OpenRouterProvider {
-    openrouter::OpenRouterProvider::new(api_key, api_url)
+pub fn create_provider(
+    provider_type: &ProviderType,
+    api_key: &str,
+    api_url: &str,
+) -> Box<dyn Provider> {
+    match provider_type {
+        ProviderType::OpenAiCompatible => {
+            Box::new(openai_compatible::OpenAICompatibleProvider::new(api_key, api_url))
+        }
+        ProviderType::Anthropic => {
+            Box::new(anthropic::AnthropicProvider::new(api_key, api_url))
+        }
+    }
 }

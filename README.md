@@ -81,7 +81,6 @@ max_subject_length = 72
 
 [behavior]
 auto_commit = false              # skip review prompt
-generate_count = 1
 ```
 
 ### Environment Variables

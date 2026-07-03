@@ -9,7 +9,7 @@ use gitsumi::commit::{
     interactive_review, parse_commit_message,
 };
 use gitsumi::config::Config;
-use gitsumi::error::ProviderError;
+use gitsumi::error::{GitError, ProviderError};
 use gitsumi::git::{filter_diff, get_all_diff, get_staged_diff, stage_all, truncate_diff};
 use gitsumi::prompt::build_messages;
 use gitsumi::providers::{GenerateRequest, create_provider};
@@ -23,7 +23,20 @@ async fn main() -> anyhow::Result<()> {
 
     let result = match cli.command {
         Some(Commands::Config { action }) => {
-            let config = Config::load().unwrap_or_default();
+            // Surface config parse errors instead of silently falling back to
+            // defaults, so the user knows their config file is broken.
+            let config = match Config::load() {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("{} {e}", "warning:".yellow().bold());
+                    eprintln!(
+                        "       Falling back to defaults. Run {} to fix.",
+                        "gitsumi config setup".cyan()
+                    );
+                    eprintln!();
+                    Config::default()
+                }
+            };
             handle_config(action.as_ref(), &config)
         }
         None => {
@@ -41,28 +54,30 @@ async fn main() -> anyhow::Result<()> {
 }
 
 fn eprint_error(err: &anyhow::Error) {
-    let msg = err.to_string();
-    if msg.contains("No staged changes") {
-        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
-    } else if msg.contains("API key not found") {
-        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+    // Dispatch on the typed source error rather than substring-matching the
+    // human-readable message, so hint changes stay in lockstep with the error
+    // variants.
+    if let Some(GitError::NoStagedChanges) = err.downcast_ref::<GitError>() {
+        eprintln!("{} {err}", "error:".red().bold());
+    } else if let Some(GitError::NotGitRepo) = err.downcast_ref::<GitError>() {
+        eprintln!("{} {err}", "error:".red().bold());
+    } else if let Some(ProviderError::MissingApiKey) = err.downcast_ref::<ProviderError>() {
+        eprintln!("{} {err}", "error:".red().bold());
         eprintln!(
             "       Run {} to set up your API key.",
             "gitsumi config setup".cyan()
         );
-    } else if msg.contains("No model configured") {
-        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+    } else if let Some(ProviderError::MissingModel) = err.downcast_ref::<ProviderError>() {
+        eprintln!("{} {err}", "error:".red().bold());
         eprintln!(
             "       Run {} to set your model.",
             "gitsumi config setup".cyan()
         );
-    } else if msg.contains("Not a git repository") {
-        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
-    } else if msg.contains("Rate limited") {
-        eprintln!("{} {}", "error:".red().bold(), msg.yellow());
+    } else if let Some(ProviderError::RateLimited) = err.downcast_ref::<ProviderError>() {
+        eprintln!("{} {err}", "error:".red().bold());
         eprintln!("       Wait a moment and try again.");
     } else {
-        eprintln!("{} {}", "error:".red().bold(), msg);
+        eprintln!("{} {err}", "error:".red().bold());
     }
 }
 

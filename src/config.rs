@@ -63,14 +63,11 @@ pub struct CommitConfig {
 }
 
 /// Runtime behavior flags.
-#[derive(Debug, Deserialize, Serialize, Clone)]
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct BehaviorConfig {
     /// Skip interactive review and commit immediately.
     #[serde(default)]
     pub auto_commit: bool,
-    /// Number of message variations to generate.
-    #[serde(default = "default_generate_count")]
-    pub generate_count: u8,
 }
 
 /// Supported commit message formats.
@@ -104,15 +101,6 @@ impl Default for CommitConfig {
             language: default_language(),
             body: default_body(),
             max_subject_length: default_max_subject_length(),
-        }
-    }
-}
-
-impl Default for BehaviorConfig {
-    fn default() -> Self {
-        Self {
-            auto_commit: false,
-            generate_count: default_generate_count(),
         }
     }
 }
@@ -167,10 +155,6 @@ fn default_body() -> bool {
 
 fn default_max_subject_length() -> usize {
     72
-}
-
-fn default_generate_count() -> u8 {
-    1
 }
 
 impl Config {
@@ -352,10 +336,7 @@ impl Config {
                 body: include_body,
                 max_subject_length: default_max_subject_length(),
             },
-            behavior: BehaviorConfig {
-                auto_commit: false,
-                generate_count: default_generate_count(),
-            },
+            behavior: BehaviorConfig { auto_commit: false },
         };
 
         config.save_global()?;
@@ -478,7 +459,6 @@ impl Config {
             },
             behavior: BehaviorConfig {
                 auto_commit: override_config.behavior.auto_commit,
-                generate_count: override_config.behavior.generate_count,
             },
         }
     }
@@ -551,7 +531,6 @@ mod tests {
         assert!(config.commit.body);
         assert_eq!(config.commit.max_subject_length, 72);
         assert!(!config.behavior.auto_commit);
-        assert_eq!(config.behavior.generate_count, 1);
     }
 
     #[test]
@@ -648,10 +627,7 @@ auto_commit = true
                 body: false,
                 max_subject_length: 50,
             },
-            behavior: BehaviorConfig {
-                auto_commit: true,
-                generate_count: 3,
-            },
+            behavior: BehaviorConfig { auto_commit: true },
         };
 
         original.save(&path).expect("should save");

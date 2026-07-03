@@ -25,7 +25,7 @@ pub async fn display_stream(stream: ProviderStream) -> Result<String, ProviderEr
     let mut full_response = String::new();
     let mut stream = stream;
 
-    eprintln!("  {} ", "Brewing your commit...".cyan().bold());
+    eprintln!("  {} ", "Writing your commit...".cyan().bold());
     eprintln!();
 
     while let Some(chunk_result) = stream.next().await {

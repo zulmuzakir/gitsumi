@@ -144,7 +144,7 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
     };
 
     let raw_response = if cli.no_stream {
-        eprintln!("  {} ", "Generating commit...".cyan().bold());
+        eprintln!("  {} ", "Writing commit...".cyan().bold());
         eprintln!();
         provider.generate(&request).await?
     } else {
@@ -193,7 +193,7 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
             ReviewAction::Regenerate => {
                 eprintln!();
                 let raw_response = if cli.no_stream {
-                    eprintln!("  {} ", "Generating commit...".cyan().bold());
+                    eprintln!("  {} ", "Writing commit...".cyan().bold());
                     eprintln!();
                     provider.generate(&request).await?
                 } else {

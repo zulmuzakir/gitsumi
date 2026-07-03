@@ -74,10 +74,11 @@ pub struct BehaviorConfig {
 }
 
 /// Supported commit message formats.
-#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum CommitFormat {
     /// `type(scope): description` style.
+    #[default]
     Conventional,
     /// Plain one-line message.
     Simple,
@@ -116,27 +117,16 @@ impl Default for BehaviorConfig {
     }
 }
 
-impl Default for CommitFormat {
-    fn default() -> Self {
-        Self::Conventional
-    }
-}
-
 /// Supported LLM provider types.
-#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProviderType {
     /// OpenAI-compatible API (`OpenAI`, `OpenRouter`, `Ollama`, `LiteLLM`, etc.).
     #[serde(rename = "openai-compatible")]
+    #[default]
     OpenAiCompatible,
     /// Anthropic Messages API.
     #[serde(rename = "anthropic")]
     Anthropic,
-}
-
-impl Default for ProviderType {
-    fn default() -> Self {
-        Self::OpenAiCompatible
-    }
 }
 
 impl ProviderType {
@@ -681,10 +671,7 @@ auto_commit = true
     #[test]
     fn effective_api_url_should_return_default_when_empty() {
         let config = Config::default();
-        assert_eq!(
-            config.effective_api_url(),
-            "https://api.openai.com/v1"
-        );
+        assert_eq!(config.effective_api_url(), "https://api.openai.com/v1");
     }
 
     #[test]

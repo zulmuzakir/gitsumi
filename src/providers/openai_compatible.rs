@@ -207,8 +207,7 @@ impl Provider for OpenAICompatibleProvider {
                 chunks
             });
 
-            let flattened: ProviderStream =
-                Box::pin(stream.flat_map(futures::stream::iter));
+            let flattened: ProviderStream = Box::pin(stream.flat_map(futures::stream::iter));
 
             Ok(flattened)
         })

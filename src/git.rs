@@ -63,36 +63,6 @@ pub fn get_staged_diff() -> Result<String, GitError> {
 
     Ok(format!("{stat_output}\n{diff}"))
 }
-/// Returns the full diff against HEAD with file stats.
-///
-/// # Errors
-/// Returns [`GitError::NotGitRepo`] if outside a repo, [`GitError::EmptyDiff`]
-/// if the diff is blank, or [`GitError::ExecutionFailed`] if git cannot be executed.
-pub fn get_all_diff() -> Result<String, GitError> {
-    if !is_git_repo()? {
-        return Err(GitError::NotGitRepo);
-    }
-
-    let output = Command::new("git")
-        .args(["diff", "HEAD", "--no-color", "--stat=200"])
-        .output()
-        .map_err(|e| GitError::ExecutionFailed(e.to_string()))?;
-
-    let stat_output = String::from_utf8_lossy(&output.stdout);
-
-    let output = Command::new("git")
-        .args(["diff", "HEAD", "--no-color"])
-        .output()
-        .map_err(|e| GitError::ExecutionFailed(e.to_string()))?;
-
-    let diff = String::from_utf8_lossy(&output.stdout);
-
-    if diff.trim().is_empty() {
-        return Err(GitError::EmptyDiff);
-    }
-
-    Ok(format!("{stat_output}\n{diff}"))
-}
 
 /// Stages all changes via `git add -A`.
 ///
@@ -129,7 +99,6 @@ const IGNORED_PATTERNS: &[&str] = &[
 ];
 
 const MAX_DIFF_SIZE: usize = 100_000;
-const LARGE_DIFF_THRESHOLD: usize = 10_000;
 const MAX_FILE_DIFF_SIZE: usize = 10_000;
 
 /// Filters out lockfiles and minified files from a diff.
@@ -163,34 +132,32 @@ pub fn filter_diff(diff: &str) -> String {
     result
 }
 
-/// Truncates large diffs to a manageable size.
+/// Summarizes diffs that exceed `MAX_DIFF_SIZE`; returns smaller diffs
+/// unchanged.
+///
+/// This only acts on truly oversized diffs (over 100 KB). Moderately large
+/// diffs are passed through so the model still sees the real changes.
 #[must_use]
-pub fn truncate_diff(diff: &str) -> String {
-    let byte_size = diff.len();
-
-    if byte_size <= LARGE_DIFF_THRESHOLD {
+pub fn summarize_oversized(diff: &str) -> String {
+    if diff.len() <= MAX_DIFF_SIZE {
         return diff.to_string();
     }
 
-    if byte_size > MAX_DIFF_SIZE {
-        let lines: Vec<&str> = diff.lines().collect();
-        let stat_lines: Vec<&str> = lines
-            .iter()
-            .filter(|l| !l.starts_with("diff --git") && !l.starts_with("@@"))
-            .take(50)
-            .copied()
-            .collect();
+    let lines: Vec<&str> = diff.lines().collect();
+    let stat_lines: Vec<&str> = lines
+        .iter()
+        .filter(|l| !l.starts_with("diff --git") && !l.starts_with("@@"))
+        .take(50)
+        .copied()
+        .collect();
 
-        let mut result = String::from("Large diff detected. Showing file summary:\n\n");
-        for line in &stat_lines {
-            result.push_str(line);
-            result.push('\n');
-        }
-        result.push_str("\n---\nDiff was truncated. Committing based on file changes summary.\n");
-        return result;
+    let mut result = String::from("Large diff detected. Showing file summary:\n\n");
+    for line in &stat_lines {
+        result.push_str(line);
+        result.push('\n');
     }
-
-    diff.to_string()
+    result.push_str("\n---\nDiff was truncated. Committing based on file changes summary.\n");
+    result
 }
 
 fn extract_filename(diff_line: &str) -> String {
@@ -260,8 +227,22 @@ diff --git a/package-lock.json b/package-lock.json
     }
 
     #[test]
-    fn truncate_diff_should_keep_small_diffs_intact() {
-        let small_diff = "a small diff under 10KB";
-        assert_eq!(truncate_diff(small_diff), small_diff);
+    fn summarize_oversized_should_keep_small_diffs_intact() {
+        let small_diff = "a small diff under 100KB";
+        assert_eq!(summarize_oversized(small_diff), small_diff);
+    }
+
+    #[test]
+    fn summarize_oversized_should_replace_oversized_diff_with_summary() {
+        // Build a diff just over MAX_DIFF_SIZE (100 KB) of non-header lines.
+        let line = "a changed line in the diff\n";
+        let oversized = line.repeat(MAX_DIFF_SIZE / line.len() + 1);
+        assert!(oversized.len() > MAX_DIFF_SIZE);
+
+        let summarized = summarize_oversized(&oversized);
+        assert!(summarized.contains("Large diff detected"));
+        assert!(summarized.contains("Diff was truncated"));
+        // The raw payload must not pass through unchanged.
+        assert!(!summarized.contains(&oversized));
     }
 }

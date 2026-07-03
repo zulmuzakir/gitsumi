@@ -2,8 +2,9 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 use clap::Parser;
 use colored::Colorize;
+use std::io::IsTerminal;
 
-use gitsumi::cli::{Cli, Commands, ConfigAction};
+use gitsumi::cli::{Cli, ColorWhen, Commands, ConfigAction};
 use gitsumi::commit::{
     ReviewAction, commit_parsed, edit_in_editor, execute_commit, format_commit_message,
     interactive_review, parse_commit_message,
@@ -17,9 +18,14 @@ use gitsumi::streaming::{display_stream, print_banner, print_commit_message};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    colored::control::set_override(true);
-
     let cli = Cli::parse();
+
+    let use_color = match cli.color {
+        ColorWhen::Always => true,
+        ColorWhen::Never => false,
+        ColorWhen::Auto => std::io::stderr().is_terminal(),
+    };
+    colored::control::set_override(use_color);
 
     let result = match cli.command {
         Some(Commands::Config { action }) => {
@@ -133,8 +139,8 @@ async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
         system_prompt,
         user_prompt,
         model: model.to_string(),
-        max_tokens: 1024,
-        temperature: 0.7,
+        max_tokens: config.provider.max_tokens,
+        temperature: config.provider.temperature,
     };
 
     let raw_response = if cli.no_stream {

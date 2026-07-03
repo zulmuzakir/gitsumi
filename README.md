@@ -50,6 +50,8 @@ gitsumi -e                     # Open in $EDITOR before committing
 gitsumi -c "fixes auth"        # Add extra context to the prompt
 gitsumi -m "openai/gpt-4o"     # Override model for this run
 gitsumi --no-stream            # Wait for full response (no streaming)
+gitsumi --color never          # Disable color output (for scripts/pipes)
+gitsumi --color always         # Force color even when piped
 gitsumi config show            # Display current configuration
 gitsumi config setup           # Interactive setup wizard
 ```
@@ -72,6 +74,8 @@ provider_type = "openai-compatible"  # openai-compatible | anthropic
 model = ""                           # required - set via gitsumi config setup
 api_key = ""                         # or use GITSUMI_API_KEY env var
 api_url = ""                         # auto-set based on provider_type if empty
+max_tokens = 1024                 # max tokens to generate
+temperature = 0.7                # sampling temperature (0.0–2.0)
 
 [commit]
 format = "conventional"          # conventional | simple | gitmoji
@@ -98,6 +102,8 @@ the key via the `GITSUMI_API_KEY` environment variable instead and leave
 | `GITSUMI_API_KEY` | `provider.api_key` |
 | `GITSUMI_MODEL` | `provider.model` |
 | `GITSUMI_API_URL` | `provider.api_url` |
+| `GITSUMI_MAX_TOKENS` | `provider.max_tokens` |
+| `GITSUMI_TEMPERATURE` | `provider.temperature` |
 | `GITSUMI_LANGUAGE` | `commit.language` |
 | `GITSUMI_FORMAT` | `commit.format` |
 

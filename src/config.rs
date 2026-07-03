@@ -71,10 +71,11 @@ pub struct BehaviorConfig {
 }
 
 /// Supported commit message formats.
-#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum CommitFormat {
     /// `type(scope): description` style.
+    #[default]
     Conventional,
     /// Plain one-line message.
     Simple,
@@ -104,27 +105,16 @@ impl Default for CommitConfig {
     }
 }
 
-impl Default for CommitFormat {
-    fn default() -> Self {
-        Self::Conventional
-    }
-}
-
 /// Supported LLM provider types.
-#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProviderType {
     /// OpenAI-compatible API (`OpenAI`, `OpenRouter`, `Ollama`, `LiteLLM`, etc.).
     #[serde(rename = "openai-compatible")]
+    #[default]
     OpenAiCompatible,
     /// Anthropic Messages API.
     #[serde(rename = "anthropic")]
     Anthropic,
-}
-
-impl Default for ProviderType {
-    fn default() -> Self {
-        Self::OpenAiCompatible
-    }
 }
 
 impl ProviderType {
@@ -352,6 +342,14 @@ impl Config {
         config.save_global()?;
         eprintln!();
         eprintln!("{}", "  Config saved to ~/.gitsumi.toml".green().bold());
+        eprintln!(
+            "  {}",
+            "File permissions set to 600. For higher security, prefer the".dimmed()
+        );
+        eprintln!(
+            "  {}",
+            "GITSUMI_API_KEY env var instead of storing the key on disk.".dimmed()
+        );
         eprintln!();
 
         Ok(config)
@@ -389,6 +387,15 @@ impl Config {
         let content =
             toml::to_string_pretty(self).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         std::fs::write(path, content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
+
+        // The config file may contain a plaintext API key, so restrict it to
+        // the owner on Unix. Best-effort: a failure here does not block saving.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+
         Ok(())
     }
 

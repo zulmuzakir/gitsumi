@@ -5,7 +5,10 @@ use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use super::{GenerateRequest, LineStream, Provider, ProviderStream, StreamChunk};
+use super::{
+    GenerateRequest, INITIAL_BACKOFF, LineStream, MAX_RETRIES, Provider, ProviderStream,
+    StreamChunk, http_client, is_retryable,
+};
 use crate::error::ProviderError;
 
 /// OpenAI-compatible LLM API provider (`OpenAI`, `OpenRouter`, `Ollama`, `LiteLLM`, etc.).
@@ -68,7 +71,7 @@ impl OpenAICompatibleProvider {
     #[must_use]
     pub fn new(api_key: &str, api_url: &str) -> Self {
         Self {
-            client: Client::new(),
+            client: http_client(),
             api_key: api_key.to_string(),
             api_url: api_url.trim_end_matches('/').to_string(),
         }
@@ -99,16 +102,28 @@ impl OpenAICompatibleProvider {
     ) -> Result<reqwest::Response, ProviderError> {
         let url = format!("{}/chat/completions", self.api_url);
 
-        let response = self
-            .client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", self.api_key))
-            .header("Content-Type", "application/json")
-            .header("X-Title", "Gitsumi")
-            .json(chat_request)
-            .send()
-            .await
-            .map_err(|e| ProviderError::RequestFailed(e.to_string()))?;
+        let mut backoff = INITIAL_BACKOFF;
+        let mut attempts = 0;
+        let response = loop {
+            attempts += 1;
+            let resp = self
+                .client
+                .post(&url)
+                .header("Authorization", format!("Bearer {}", self.api_key))
+                .header("Content-Type", "application/json")
+                .header("X-Title", "Gitsumi")
+                .json(chat_request)
+                .send()
+                .await
+                .map_err(|e| ProviderError::RequestFailed(e.to_string()))?;
+
+            let status = resp.status();
+            if !is_retryable(status) || attempts >= MAX_RETRIES {
+                break resp;
+            }
+            tokio::time::sleep(backoff).await;
+            backoff *= 2;
+        };
 
         let status = response.status();
         if status.as_u16() == 429 {

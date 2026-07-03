@@ -6,12 +6,37 @@ pub mod openai_compatible;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use futures::{Stream, StreamExt};
 use std::collections::VecDeque;
 
 use crate::config::ProviderType;
 use crate::error::ProviderError;
+
+/// Per-request HTTP timeout for provider calls.
+const HTTP_TIMEOUT: Duration = Duration::from_mins(1);
+/// Maximum send attempts (initial + retries) on retryable HTTP errors.
+const MAX_RETRIES: u32 = 3;
+/// Initial backoff between retries; doubled each attempt.
+const INITIAL_BACKOFF: Duration = Duration::from_secs(2);
+
+/// Builds a [`reqwest::Client`] with the standard request timeout.
+///
+/// Falls back to a default client if the builder fails (it should not with
+/// default settings) so construction never panics.
+#[must_use]
+pub(crate) fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(HTTP_TIMEOUT)
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
+
+/// Whether an HTTP status is worth retrying (transient overload).
+fn is_retryable(status: reqwest::StatusCode) -> bool {
+    status.as_u16() == 429 || status.is_server_error()
+}
 
 /// Parameters for an LLM generation request.
 pub struct GenerateRequest {

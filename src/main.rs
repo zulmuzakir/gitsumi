@@ -10,7 +10,7 @@ use gitsumi::commit::{
 };
 use gitsumi::config::Config;
 use gitsumi::error::{GitError, ProviderError};
-use gitsumi::git::{filter_diff, get_all_diff, get_staged_diff, stage_all, truncate_diff};
+use gitsumi::git::{filter_diff, get_staged_diff, stage_all, summarize_oversized};
 use gitsumi::prompt::build_messages;
 use gitsumi::providers::{GenerateRequest, create_provider};
 use gitsumi::streaming::{display_stream, print_banner, print_commit_message};
@@ -98,17 +98,15 @@ fn handle_config(action: Option<&ConfigAction>, config: &Config) -> anyhow::Resu
 async fn handle_commit(cli: &Cli, config: &Config) -> anyhow::Result<()> {
     print_banner();
 
-    let raw_diff = if cli.all {
-        let diff = get_all_diff()?;
+    if cli.all {
         stage_all()?;
         eprintln!("  {}", "Staged all changes.".cyan());
-        diff
-    } else {
-        get_staged_diff()?
-    };
+    }
+
+    let raw_diff = get_staged_diff()?;
 
     let filtered = filter_diff(&raw_diff);
-    let diff = truncate_diff(&filtered);
+    let diff = summarize_oversized(&filtered);
 
     let api_key = config.get_api_key().ok_or(ProviderError::MissingApiKey)?;
 

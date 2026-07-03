@@ -342,6 +342,14 @@ impl Config {
         config.save_global()?;
         eprintln!();
         eprintln!("{}", "  Config saved to ~/.gitsumi.toml".green().bold());
+        eprintln!(
+            "  {}",
+            "File permissions set to 600. For higher security, prefer the".dimmed()
+        );
+        eprintln!(
+            "  {}",
+            "GITSUMI_API_KEY env var instead of storing the key on disk.".dimmed()
+        );
         eprintln!();
 
         Ok(config)
@@ -379,6 +387,15 @@ impl Config {
         let content =
             toml::to_string_pretty(self).map_err(|e| ConfigError::ParseError(e.to_string()))?;
         std::fs::write(path, content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
+
+        // The config file may contain a plaintext API key, so restrict it to
+        // the owner on Unix. Best-effort: a failure here does not block saving.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+
         Ok(())
     }
 

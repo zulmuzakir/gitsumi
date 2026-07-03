@@ -83,6 +83,13 @@ max_subject_length = 72
 auto_commit = false              # skip review prompt
 ```
 
+### Security
+
+The config file may contain your API key in plaintext. Gitsumi restricts the
+file to mode `600` (owner-only) on Unix when saving. For higher security, set
+the key via the `GITSUMI_API_KEY` environment variable instead and leave
+`api_key` empty in the config file.
+
 ### Environment Variables
 
 | Variable | Maps To |

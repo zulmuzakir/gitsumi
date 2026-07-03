@@ -5,7 +5,7 @@ use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use super::{GenerateRequest, Provider, ProviderStream, StreamChunk};
+use super::{GenerateRequest, LineStream, Provider, ProviderStream, StreamChunk};
 use crate::error::ProviderError;
 
 /// OpenAI-compatible LLM API provider (`OpenAI`, `OpenRouter`, `Ollama`, `LiteLLM`, etc.).
@@ -128,6 +128,40 @@ impl OpenAICompatibleProvider {
     }
 }
 
+/// Parses a single SSE line from an OpenAI-compatible streaming response
+/// into zero or more [`StreamChunk`]s.
+fn parse_openai_line(line: &str) -> Vec<Result<StreamChunk, ProviderError>> {
+    let line = line.trim();
+    if !line.starts_with("data: ") {
+        return Vec::new();
+    }
+
+    let data = &line[6..];
+    if data == "[DONE]" {
+        return vec![Ok(StreamChunk {
+            content: String::new(),
+            done: true,
+        })];
+    }
+
+    match serde_json::from_str::<StreamResponse>(data) {
+        Ok(stream_response) => stream_response
+            .choices
+            .first()
+            .and_then(|choice| {
+                let content = choice.delta.content.clone().unwrap_or_default();
+                let done = choice.finish_reason.as_deref() == Some("stop");
+                if !content.is_empty() || done {
+                    Some(vec![Ok(StreamChunk { content, done })])
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default(),
+        Err(e) => vec![Err(ProviderError::StreamingError(e.to_string()))],
+    }
+}
+
 impl Provider for OpenAICompatibleProvider {
     fn generate(
         &self,
@@ -162,52 +196,12 @@ impl Provider for OpenAICompatibleProvider {
         Box::pin(async move {
             let response = this.send_request(&chat_request).await?;
 
-            let stream = response.bytes_stream().map(|chunk_result| {
-                let chunk = match chunk_result {
-                    Ok(c) => c,
-                    Err(e) => {
-                        return vec![Err(ProviderError::StreamingError(e.to_string()))];
-                    }
-                };
-                let text = String::from_utf8_lossy(&chunk);
-
-                let mut chunks: Vec<Result<StreamChunk, ProviderError>> = Vec::new();
-                for line in text.lines() {
-                    let line = line.trim();
-                    if !line.starts_with("data: ") {
-                        continue;
-                    }
-
-                    let data = &line[6..];
-                    if data == "[DONE]" {
-                        chunks.push(Ok(StreamChunk {
-                            content: String::new(),
-                            done: true,
-                        }));
-                        continue;
-                    }
-
-                    match serde_json::from_str::<StreamResponse>(data) {
-                        Ok(stream_response) => {
-                            if let Some(choice) = stream_response.choices.first() {
-                                let content = choice.delta.content.clone().unwrap_or_default();
-                                let done = choice.finish_reason.as_deref() == Some("stop");
-
-                                if !content.is_empty() || done {
-                                    chunks.push(Ok(StreamChunk { content, done }));
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            chunks.push(Err(ProviderError::StreamingError(e.to_string())));
-                        }
-                    }
-                }
-
-                chunks
-            });
-
-            let flattened: ProviderStream = Box::pin(stream.flat_map(futures::stream::iter));
+            let lines = LineStream::from_response(response);
+            let flattened: ProviderStream =
+                Box::pin(lines.flat_map(move |line_result| match line_result {
+                    Ok(line) => futures::stream::iter(parse_openai_line(&line)),
+                    Err(e) => futures::stream::iter(vec![Err(e)]),
+                }));
 
             Ok(flattened)
         })
@@ -215,5 +209,43 @@ impl Provider for OpenAICompatibleProvider {
 
     fn name(&self) -> &'static str {
         "openai-compatible"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_openai_line_should_extract_delta_content() {
+        let line = "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}";
+        let chunks = parse_openai_line(line);
+        assert_eq!(chunks.len(), 1);
+        let chunk = chunks[0].as_ref().expect("should be ok");
+        assert_eq!(chunk.content, "hello");
+        assert!(!chunk.done);
+    }
+
+    #[test]
+    fn parse_openai_line_should_signal_done_on_stop() {
+        let line = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}";
+        let chunks = parse_openai_line(line);
+        assert_eq!(chunks.len(), 1);
+        let chunk = chunks[0].as_ref().expect("should be ok");
+        assert!(chunk.done);
+    }
+
+    #[test]
+    fn parse_openai_line_should_signal_done_on_done_token() {
+        let chunks = parse_openai_line("data: [DONE]");
+        assert_eq!(chunks.len(), 1);
+        let chunk = chunks[0].as_ref().expect("should be ok");
+        assert!(chunk.done);
+    }
+
+    #[test]
+    fn parse_openai_line_should_skip_non_data_lines() {
+        assert!(parse_openai_line(": keepalive").is_empty());
+        assert!(parse_openai_line("").is_empty());
     }
 }

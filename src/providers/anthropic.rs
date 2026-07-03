@@ -5,7 +5,7 @@ use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use super::{GenerateRequest, Provider, ProviderStream, StreamChunk};
+use super::{GenerateRequest, LineStream, Provider, ProviderStream, StreamChunk};
 use crate::error::ProviderError;
 
 /// Anthropic Messages API provider.
@@ -152,60 +152,12 @@ impl Provider for AnthropicProvider {
         Box::pin(async move {
             let response = this.send_request(&messages_request).await?;
 
-            let stream = response.bytes_stream().map(|chunk_result| {
-                let chunk = match chunk_result {
-                    Ok(c) => c,
-                    Err(e) => {
-                        return vec![Err(ProviderError::StreamingError(e.to_string()))];
-                    }
-                };
-                let text = String::from_utf8_lossy(&chunk);
-
-                let mut chunks: Vec<Result<StreamChunk, ProviderError>> = Vec::new();
-                for line in text.lines() {
-                    let line = line.trim();
-                    if !line.starts_with("event: ") && !line.starts_with("data: ") {
-                        continue;
-                    }
-
-                    if let Some(data) = line.strip_prefix("data: ") {
-                        if data == "\"message_stop\"" || data.is_empty() {
-                            continue;
-                        }
-
-                        if let Ok(event) = serde_json::from_str::<StreamEvent>(data) {
-                            match event.event_type.as_str() {
-                                "content_block_delta" => {
-                                    if let Some(delta) = event.delta {
-                                        let content = delta.text.unwrap_or_default();
-                                        if !content.is_empty() {
-                                            chunks.push(Ok(StreamChunk {
-                                                content,
-                                                done: false,
-                                            }));
-                                        }
-                                    }
-                                }
-                                "message_delta" => {
-                                    if let Some(delta) = event.delta
-                                        && delta.stop_reason.as_deref() == Some("end_turn")
-                                    {
-                                        chunks.push(Ok(StreamChunk {
-                                            content: String::new(),
-                                            done: true,
-                                        }));
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-
-                chunks
-            });
-
-            let flattened: ProviderStream = Box::pin(stream.flat_map(futures::stream::iter));
+            let lines = LineStream::from_response(response);
+            let flattened: ProviderStream =
+                Box::pin(lines.flat_map(move |line_result| match line_result {
+                    Ok(line) => futures::stream::iter(parse_anthropic_line(&line)),
+                    Err(e) => futures::stream::iter(vec![Err(e)]),
+                }));
 
             Ok(flattened)
         })
@@ -213,5 +165,80 @@ impl Provider for AnthropicProvider {
 
     fn name(&self) -> &'static str {
         "anthropic"
+    }
+}
+
+/// Parses a single SSE line from an Anthropic streaming response into zero or
+/// more [`StreamChunk`]s.
+fn parse_anthropic_line(line: &str) -> Vec<Result<StreamChunk, ProviderError>> {
+    let line = line.trim();
+    let Some(data) = line.strip_prefix("data: ") else {
+        return Vec::new();
+    };
+
+    if data == "\"message_stop\"" || data.is_empty() {
+        return Vec::new();
+    }
+
+    let Ok(event) = serde_json::from_str::<StreamEvent>(data) else {
+        return Vec::new();
+    };
+
+    let mut out: Vec<Result<StreamChunk, ProviderError>> = Vec::new();
+    match event.event_type.as_str() {
+        "content_block_delta" => {
+            if let Some(delta) = event.delta {
+                let content = delta.text.unwrap_or_default();
+                if !content.is_empty() {
+                    out.push(Ok(StreamChunk {
+                        content,
+                        done: false,
+                    }));
+                }
+            }
+        }
+        "message_delta" => {
+            if let Some(delta) = event.delta
+                && delta.stop_reason.as_deref() == Some("end_turn")
+            {
+                out.push(Ok(StreamChunk {
+                    content: String::new(),
+                    done: true,
+                }));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_anthropic_line_should_extract_text_delta() {
+        let line = "data: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"hello\"}}";
+        let chunks = parse_anthropic_line(line);
+        assert_eq!(chunks.len(), 1);
+        let chunk = chunks[0].as_ref().expect("should be ok");
+        assert_eq!(chunk.content, "hello");
+        assert!(!chunk.done);
+    }
+
+    #[test]
+    fn parse_anthropic_line_should_signal_done_on_end_turn() {
+        let line = "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}";
+        let chunks = parse_anthropic_line(line);
+        assert_eq!(chunks.len(), 1);
+        let chunk = chunks[0].as_ref().expect("should be ok");
+        assert!(chunk.done);
+    }
+
+    #[test]
+    fn parse_anthropic_line_should_skip_event_lines_and_message_stop() {
+        assert!(parse_anthropic_line("event: content_block_delta").is_empty());
+        assert!(parse_anthropic_line("data: \"message_stop\"").is_empty());
+        assert!(parse_anthropic_line("").is_empty());
     }
 }

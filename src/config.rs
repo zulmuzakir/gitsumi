@@ -13,6 +13,8 @@ const ENV_MODEL: &str = "GITSUMI_MODEL";
 const ENV_API_URL: &str = "GITSUMI_API_URL";
 const ENV_LANGUAGE: &str = "GITSUMI_LANGUAGE";
 const ENV_FORMAT: &str = "GITSUMI_FORMAT";
+const ENV_MAX_TOKENS: &str = "GITSUMI_MAX_TOKENS";
+const ENV_TEMPERATURE: &str = "GITSUMI_TEMPERATURE";
 
 /// Application configuration, loaded from global/local TOML files and env vars.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
@@ -43,6 +45,12 @@ pub struct ProviderConfig {
     /// Base URL for the provider API.
     #[serde(default)]
     pub api_url: String,
+    /// Maximum tokens to generate in the response.
+    #[serde(default = "default_max_tokens")]
+    pub max_tokens: u32,
+    /// Sampling temperature (0.0–2.0).
+    #[serde(default = "default_temperature")]
+    pub temperature: f32,
 }
 
 /// Commit message formatting preferences.
@@ -90,6 +98,8 @@ impl Default for ProviderConfig {
             model: default_model(),
             api_key: None,
             api_url: String::new(),
+            max_tokens: default_max_tokens(),
+            temperature: default_temperature(),
         }
     }
 }
@@ -157,6 +167,13 @@ fn default_max_subject_length() -> usize {
     72
 }
 
+fn default_max_tokens() -> u32 {
+    1024
+}
+
+fn default_temperature() -> f32 {
+    0.7
+}
 impl Config {
     /// Runs the interactive setup wizard to configure model, API key, and preferences.
     ///
@@ -329,6 +346,8 @@ impl Config {
                 model,
                 api_key: Some(api_key),
                 api_url,
+                max_tokens: default_max_tokens(),
+                temperature: default_temperature(),
             },
             commit: CommitConfig {
                 format,
@@ -431,53 +450,52 @@ impl Config {
     fn merge_from_file(base: &Config, path: &Path) -> Result<Config, AppError> {
         let content = std::fs::read_to_string(path)
             .map_err(|_| ConfigError::FileNotFound(path.to_path_buf()))?;
-        let file_config: Config =
+        let overlay: ConfigOverlay =
             toml::from_str(&content).map_err(|e| ConfigError::ParseError(e.to_string()))?;
-        Ok(Self::merge(base, &file_config))
+        Ok(Self::merge_overlay(base.clone(), overlay))
     }
 
-    fn merge(base: &Config, override_config: &Config) -> Config {
-        let provider_type = if override_config.provider.provider_type == ProviderType::default()
-            && base.provider.provider_type != ProviderType::default()
-        {
-            base.provider.provider_type
-        } else {
-            override_config.provider.provider_type
-        };
-
-        Config {
-            provider: ProviderConfig {
-                provider_type,
-                model: if override_config.provider.model.is_empty() {
-                    base.provider.model.clone()
-                } else {
-                    override_config.provider.model.clone()
-                },
-                api_key: override_config
-                    .provider
-                    .api_key
-                    .clone()
-                    .or_else(|| base.provider.api_key.clone()),
-                api_url: if override_config.provider.api_url.is_empty() {
-                    base.provider.api_url.clone()
-                } else {
-                    override_config.provider.api_url.clone()
-                },
-            },
-            commit: CommitConfig {
-                format: override_config.commit.format.clone(),
-                language: if override_config.commit.language == default_language() {
-                    base.commit.language.clone()
-                } else {
-                    override_config.commit.language.clone()
-                },
-                body: override_config.commit.body,
-                max_subject_length: override_config.commit.max_subject_length,
-            },
-            behavior: BehaviorConfig {
-                auto_commit: override_config.behavior.auto_commit,
-            },
+    /// Applies an overlay onto a base config: only fields present (`Some`) in
+    /// the overlay override the base, so an absent field correctly inherits the
+    /// base value instead of being clobbered by a type default.
+    fn merge_overlay(base: Config, overlay: ConfigOverlay) -> Config {
+        let mut c = base;
+        let p = overlay.provider;
+        if let Some(v) = p.provider_type {
+            c.provider.provider_type = v;
         }
+        if let Some(v) = p.model {
+            c.provider.model = v;
+        }
+        if let Some(v) = p.api_key {
+            c.provider.api_key = Some(v);
+        }
+        if let Some(v) = p.api_url {
+            c.provider.api_url = v;
+        }
+        if let Some(v) = p.max_tokens {
+            c.provider.max_tokens = v;
+        }
+        if let Some(v) = p.temperature {
+            c.provider.temperature = v;
+        }
+        let cm = overlay.commit;
+        if let Some(v) = cm.format {
+            c.commit.format = v;
+        }
+        if let Some(v) = cm.language {
+            c.commit.language = v;
+        }
+        if let Some(v) = cm.body {
+            c.commit.body = v;
+        }
+        if let Some(v) = cm.max_subject_length {
+            c.commit.max_subject_length = v;
+        }
+        if let Some(v) = overlay.behavior.auto_commit {
+            c.behavior.auto_commit = v;
+        }
+        c
     }
 
     fn merge_env_vars(&mut self) {
@@ -508,6 +526,16 @@ impl Config {
                 _ => self.commit.format.clone(),
             };
         }
+        if let Ok(val) = std::env::var(ENV_MAX_TOKENS)
+            && let Ok(parsed) = val.parse::<u32>()
+        {
+            self.provider.max_tokens = parsed;
+        }
+        if let Ok(val) = std::env::var(ENV_TEMPERATURE)
+            && let Ok(parsed) = val.parse::<f32>()
+        {
+            self.provider.temperature = parsed;
+        }
     }
 }
 
@@ -530,6 +558,42 @@ fn mask_api_key(key: &str) -> String {
     }
 }
 
+/// Deserialize-only overlay used when reading config files, where every field
+/// is `Option` so an absent field means "inherit the base" rather than "reset
+/// to the type default".
+#[derive(Debug, Default, Deserialize)]
+struct ConfigOverlay {
+    #[serde(default)]
+    provider: ProviderOverlay,
+    #[serde(default)]
+    commit: CommitOverlay,
+    #[serde(default)]
+    behavior: BehaviorOverlay,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ProviderOverlay {
+    provider_type: Option<ProviderType>,
+    model: Option<String>,
+    api_key: Option<String>,
+    api_url: Option<String>,
+    max_tokens: Option<u32>,
+    temperature: Option<f32>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct CommitOverlay {
+    format: Option<CommitFormat>,
+    language: Option<String>,
+    body: Option<bool>,
+    max_subject_length: Option<usize>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct BehaviorOverlay {
+    auto_commit: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -548,6 +612,8 @@ mod tests {
         assert!(config.commit.body);
         assert_eq!(config.commit.max_subject_length, 72);
         assert!(!config.behavior.auto_commit);
+        assert_eq!(config.provider.max_tokens, 1024);
+        assert!((config.provider.temperature - 0.7).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -605,24 +671,66 @@ auto_commit = true
         assert_eq!(config.commit.language, "ja");
         assert!(!config.commit.body);
         assert!(config.behavior.auto_commit);
+        // max_tokens/temperature absent -> defaults
+        assert_eq!(config.provider.max_tokens, 1024);
+        assert!((config.provider.temperature - 0.7).abs() < f32::EPSILON);
     }
 
     #[test]
-    fn merge_should_prefer_override_values() {
+    fn merge_overlay_should_apply_present_fields() {
         let base = Config::default();
-        let override_config = Config {
-            provider: ProviderConfig {
-                provider_type: ProviderType::Anthropic,
-                model: "claude-sonnet-4-20250514".to_string(),
+        let overlay = ConfigOverlay {
+            provider: ProviderOverlay {
+                provider_type: Some(ProviderType::Anthropic),
+                model: Some("claude-sonnet-4-20250514".to_string()),
                 api_key: Some("sk-ant-override".to_string()),
-                api_url: String::new(),
+                api_url: None,
+                max_tokens: Some(2048),
+                temperature: None,
             },
-            ..Config::default()
+            ..ConfigOverlay::default()
         };
-        let merged = Config::merge(&base, &override_config);
+        let merged = Config::merge_overlay(base, overlay);
         assert_eq!(merged.provider.provider_type, ProviderType::Anthropic);
         assert_eq!(merged.provider.model, "claude-sonnet-4-20250514");
         assert_eq!(merged.provider.api_key, Some("sk-ant-override".to_string()));
+        // max_tokens was explicitly set -> overridden
+        assert_eq!(merged.provider.max_tokens, 2048);
+        // temperature was absent -> inherited from base default
+        assert!((merged.provider.temperature - 0.7).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn merge_overlay_should_inherit_absent_fields_from_base() {
+        // A local file that only sets the model must not clobber a global
+        // language/body/max_tokens with defaults.
+        let base = Config {
+            commit: CommitConfig {
+                language: "ja".to_string(),
+                body: false,
+                max_subject_length: 50,
+                ..CommitConfig::default()
+            },
+            provider: ProviderConfig {
+                max_tokens: 2048,
+                ..ProviderConfig::default()
+            },
+            ..Config::default()
+        };
+        let overlay = ConfigOverlay {
+            provider: ProviderOverlay {
+                model: Some("gpt-4o".to_string()),
+                ..ProviderOverlay::default()
+            },
+            ..ConfigOverlay::default()
+        };
+        let merged = Config::merge_overlay(base, overlay);
+        assert_eq!(merged.provider.model, "gpt-4o");
+        // Absent fields keep base values, not type defaults.
+        assert_eq!(merged.commit.language, "ja");
+        assert!(!merged.commit.body);
+        assert_eq!(merged.commit.max_subject_length, 50);
+        assert_eq!(merged.provider.max_tokens, 2048);
     }
 
     #[test]
@@ -637,6 +745,8 @@ auto_commit = true
                 model: "test-model".to_string(),
                 api_key: Some("sk-test".to_string()),
                 api_url: "https://api.anthropic.com".to_string(),
+                max_tokens: 512,
+                temperature: 0.3,
             },
             commit: CommitConfig {
                 format: CommitFormat::Gitmoji,
@@ -657,6 +767,8 @@ auto_commit = true
         assert_eq!(loaded.commit.language, "de");
         assert!(!loaded.commit.body);
         assert_eq!(loaded.commit.max_subject_length, 50);
+        assert_eq!(loaded.provider.max_tokens, 512);
+        assert!((loaded.provider.temperature - 0.3).abs() < f32::EPSILON);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

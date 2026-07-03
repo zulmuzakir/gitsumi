@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
 /// Command-line interface definition for gitsumi.
 #[derive(Parser)]
@@ -38,6 +38,10 @@ pub struct Cli {
     /// Disable streaming, wait for full response
     #[arg(long)]
     pub no_stream: bool,
+
+    /// When to use color in output.
+    #[arg(long, value_enum, default_value_t = ColorWhen::Auto)]
+    pub color: ColorWhen,
 }
 
 /// Top-level subcommands for gitsumi.
@@ -58,4 +62,15 @@ pub enum ConfigAction {
     Show,
     /// Interactive setup wizard
     Setup,
+}
+
+/// When to emit colored output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ColorWhen {
+    /// Always emit color codes, even when piped.
+    Always,
+    /// Emit color only when writing to a terminal.
+    Auto,
+    /// Never emit color codes.
+    Never,
 }
